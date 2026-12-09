@@ -27,12 +27,15 @@
 │           └── SKILL.md         # 本專案 AI coding agent 操作技能規範
 ├── docs/
 │   ├── TESTING_SPEC.md          # 本規範（唯一真相來源）
-│   └── ACCEPTANCE_TEMPLATE.md   # 每批開工用 acceptance.md 標準範本
+│   ├── ACCEPTANCE_TEMPLATE.md   # 每批開工用 acceptance.md 標準範本
+│   └── batches/                 # 各批次開工與驗收紀錄（如 batch-02-acceptance.md）
 ├── packages/
 │   ├── core/                    # @front-test/core：Schema、消毒器、採集解析、DOM+Overlay 編輯器
-│   └── api/                     # @front-test/api：後端 API、CASL、租戶連線池、免費期配額防線
+│   ├── api/                     # @front-test/api：後端 API、CASL、租戶連線池、免費期配額防線
+│   └── connector/               # @front-test/connector：本機連接器（ACP JSON-RPC 契約、真實 Git CLI 封裝）
 ├── apps/
-│   └── web/                     # @front-test/web：Cloud 前端（React 18 + Vite + Tailwind + Storybook 9）
+│   ├── web/                     # @front-test/web：Cloud 前端（React 18 + Vite + Tailwind + Storybook 9）
+│   └── extension/               # @front-test/extension：Chrome Extension MV3（最小權限採集外殼與純 JS DOM 採集器）
 ├── db/
 │   └── migrations/              # Flyway SQL migrations（含 RLS policy）
 ├── e2e/                         # Playwright 核心 E2E 測試與 playwright.config.ts
@@ -55,8 +58,8 @@
 | **Core 共用層**<br>TypeScript、React 18（契約、UI 元件、編輯器與專案引擎） | **第一批** | `Vitest` + `Storybook 9`（`addon-vitest` + `addon-a11y`） | 採用 **DOM 為主（HTML/CSS + React）＋獨立 SVG/DOM Overlay 控制層**；必測 Zod／JSON Schema、舊檔與 Extension round-trip、XSS 消毒 fixture、縮放座標換算、IME／undo／非 100% 縮放互動（詳見第 4 節）。 |
 | **Cloud 前端**<br>React 18、TS、Vite、Tailwind | **第一批** | `Storybook 9`（四態 story）+ `Playwright Test`（每批 3～5 條核心 E2E、`page.screencast`、雙 viewport 截圖） | 元件必備 `default / loading / error / empty` 四態；早期不啟用 `toMatchAriaSnapshot`；核心 E2E 只鎖 URL、API／DB 結果與約定 `data-testid`，不鎖易變文案與 CSS；**必測「切換租戶後前端快取／store 清零」**。 |
 | **Cloud 後端＋DB／權限**<br>Node.js/TS、PostgreSQL、Flyway、CASL、RLS、Git | **第一批** | `Vitest` + `Docker Compose`（真實 PostgreSQL + Flyway）跑 `pnpm test:db` | **嚴禁 mock RLS**。強制非 superuser 角色 `app_user`、`ENABLE`＋`FORCE ROW LEVEL SECURITY`、fail-closed（未設 tenant context 必拒）、連線池 `SET LOCAL` 切租戶無殘留、CASL 與 RLS 同矩陣對照；必測免費期配額、HTML 採集包大小上限與 API rate limit。 |
-| **本機連接器**<br>Node.js/TS、ACP、Git | **第二批** | `Vitest` + 臨時 git repo 純 Node 整合測試 | 與後端同技術棧，待 Cloud 主線穩定後直接接入 `test:unit`。 |
-| **Chrome Extension MV3**<br>JavaScript（網頁採集 → 匯入原型） | **第二批** | **第一批先做**：將「DOM 採集 → 原型資料」抽為純函式跑靜態 HTML fixture，強制通過 Core Zod／JSON Schema 與消毒器測試（可加 `// @ts-check`） | 第一批不建 MV3 瀏覽器自動化；於每批人工確認階段在 2～3 個真實外部網站手測採集與匯入。 |
+| **本機連接器**<br>Node.js/TS、ACP、Git（`packages/connector`） | **第二批（已納入 `pnpm -r test:unit`）** | `Vitest` + 真實臨時 Git repo 純 Node 整合測試（嚴禁 mock `git`） | 覆蓋 ACP JSON-RPC 訊息契約（Zod 驗證）、真實 `git` CLI 工作流（初始化、候選分支、提交、diff、清理臨時目錄）以及 `execFileSync` 陣列傳參與分支名／路徑穿越防護。 |
+| **Chrome Extension MV3**<br>JavaScript、`// @ts-check`（`apps/extension`） | **第二批（已納入 `pnpm -r test:unit`）** | `Vitest`（靜態 HTML fixture + `manifest.json` 權限守門）+ `tsc --noEmit`（`checkJs`） | 覆蓋 Manifest V3 最小權限守門（僅 `activeTab`、`scripting`，禁 `<all_urls>`／`cookies`／`tabs`／`webRequest`／`unsafe-eval`）與純函式 `captureElementTree` → `@front-test/core` `parseExtensionCapture` round-trip 與 XSS 剝除；並於每批人工確認階段在 2～3 個真實外部網站手測採集與匯入。 |
 | **macOS 原生介面**<br>Swift、AppKit | **排除** | 獨立使用 Xcode `XCTest`／`XCUITest` | 不納入本 repo 的 `pnpm`／Playwright 測試管線。 |
 
 ---

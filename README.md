@@ -25,9 +25,12 @@ pnpm install
 
 - `packages/core` (`@front-test/core`): Zod/JSON schemas, strict HTML/CSS sanitizer, Extension DOM capture parser, scale-aware coordinate & undo/redo engine, and React 18 `PrototypeEditor` component.
 - `packages/api` (`@front-test/api`): Cloud API, CASL abilities, tenant-scoped PostgreSQL pool, and free-tier rate/quota guards.
+- `packages/connector` (`@front-test/connector`): Local connector providing ACP JSON-RPC Zod message contracts and safe real-Git CLI workspace operations.
 - `apps/web` (`@front-test/web`): Cloud React 18 + Vite + Tailwind web application and Storybook 9 UI test suite.
+- `apps/extension` (`@front-test/extension`): Chrome Extension MV3 minimal-permission capture shell and pure JS (`// @ts-check`) DOM-to-prototype capture module.
 - `db/`: Flyway PostgreSQL migrations and RLS policies.
 - `e2e/`: Playwright end-to-end test configuration and core scenarios.
+- `docs/batches/`: Per-batch acceptance criteria and sign-off records (e.g., `batch-02-acceptance.md`).
 
 ## Specifications & AI Guidelines
 

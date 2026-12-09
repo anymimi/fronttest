@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Front Test Page Capture",
+  "version": "0.1.0",
+  "description": "Capture current page DOM into a sanitized prototype JSON payload for Front Test Cloud.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_title": "Capture Page for Front Test",
+    "default_popup": "src/popup.html"
+  },
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
+}

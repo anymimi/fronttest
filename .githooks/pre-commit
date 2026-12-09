@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+set -eu
+
+# Local pre-commit test integrity check (CI enforces the authoritative gate)
+echo "[pre-commit] Running test integrity guard on staged changes..."
+node scripts/check-test-integrity.mjs --staged

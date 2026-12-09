@@ -1,0 +1,37 @@
+# front-test
+
+Monorepo skeleton and deterministic 0-token testing foundation (`Vitest` + `PostgreSQL/Flyway RLS` + `Storybook 9` + `Playwright`).
+
+## Quick Start
+
+```bash
+pnpm install
+```
+
+### Standard Test & Quality Commands
+
+| Command | Scope |
+|---|---|
+| `pnpm test:unit` | Pure TS/React unit tests across workspaces (`@front-test/core`, `@front-test/api`, etc.) |
+| `pnpm test:db` | Real PostgreSQL + Flyway RLS / CASL / free-tier quota integration tests |
+| `pnpm test:ui` | Storybook 9 + Vitest Browser Mode + a11y + editor interaction `play` tests |
+| `pnpm test:e2e` | Playwright core E2E flows with dual-viewport screenshots and video report |
+| `pnpm typecheck` | TypeScript type checking across all workspaces |
+| `pnpm lint` | ESLint checks across the repository |
+| `pnpm check:integrity` | Guardrail check blocking unauthorized `skip`/`fixme` additions |
+| `pnpm diagnose:browser` | Budget-capped browser diagnosis wrapper (≤10 steps, ≤2 snapshots; marks `UNVERIFIED` on limit) |
+
+## Workspace Layout
+
+- `packages/core` (`@front-test/core`): Zod/JSON schemas, strict HTML/CSS sanitizer, Extension DOM capture parser, scale-aware coordinate & undo/redo engine, and React 18 `PrototypeEditor` component.
+- `packages/api` (`@front-test/api`): Cloud API, CASL abilities, tenant-scoped PostgreSQL pool, and free-tier rate/quota guards.
+- `apps/web` (`@front-test/web`): Cloud React 18 + Vite + Tailwind web application and Storybook 9 UI test suite.
+- `db/`: Flyway PostgreSQL migrations and RLS policies.
+- `e2e/`: Playwright end-to-end test configuration and core scenarios.
+
+## Specifications & AI Guidelines
+
+- Cross-tool AI entry point: [AGENTS.md](./AGENTS.md)
+- Full testing specification: [docs/TESTING_SPEC.md](./docs/TESTING_SPEC.md)
+- Project AI skill: [.agents/skills/front-test-engineering/SKILL.md](./.agents/skills/front-test-engineering/SKILL.md)
+- Kickoff acceptance template: [docs/ACCEPTANCE_TEMPLATE.md](./docs/ACCEPTANCE_TEMPLATE.md)

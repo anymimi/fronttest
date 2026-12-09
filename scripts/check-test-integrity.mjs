@@ -1,0 +1,441 @@
+#!/usr/bin/env node
+/**
+ * Test Integrity & Anti-Cheating Guard
+ *
+ * Rules:
+ * 1. HARD FAIL (exit 1): Reject newly added test.skip / it.skip / describe.skip / .only / test.fixme / it.fixme / describe.fixme.
+ * 2. RED WARNING (exit 0): Flag when the same commit/PR/change-set modifies both implementation files and test files or Storybook `play` assertions.
+ *
+ * Usage:
+ *   node scripts/check-test-integrity.mjs              # Local working tree (staged + unstaged + untracked)
+ *   node scripts/check-test-integrity.mjs --staged     # Staged changes only (used by .githooks/pre-commit)
+ *   node scripts/check-test-integrity.mjs --base main  # Diff against base ref (used in CI PRs)
+ *   node scripts/check-test-integrity.mjs --all        # Scan all code/test files in workspace
+ */
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const RED = '\x1b[31m';
+const BOLD_RED = '\x1b[1;31m';
+const YELLOW = '\x1b[33m';
+const GREEN = '\x1b[32m';
+const RESET = '\x1b[0m';
+
+const CODE_EXTENSIONS = new Set([
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.mts',
+  '.cts',
+]);
+
+const IMPL_EXTENSIONS = new Set([...CODE_EXTENSIONS, '.sql']);
+
+const IGNORED_DIRS = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  'coverage',
+  'playwright-report',
+  'test-results',
+  'storybook-static',
+  '.next',
+  '.turbo',
+]);
+
+const IGNORED_FILES = new Set([
+  'scripts/check-test-integrity.mjs',
+]);
+
+const FORBIDDEN_PATTERNS = [
+  { name: 'test.skip', regex: /\btest\.skip\b/ },
+  { name: 'it.skip', regex: /\bit\.skip\b/ },
+  { name: 'describe.skip', regex: /\bdescribe\.skip\b/ },
+  { name: '.only', regex: /(?:\b(?:test|it|describe|context|suite)\.only\b|\.only\s*\()/ },
+  { name: 'test.fixme', regex: /\btest\.fixme\b/ },
+  { name: 'it.fixme', regex: /\bit\.fixme\b/ },
+  { name: 'describe.fixme', regex: /\bdescribe\.fixme\b/ },
+];
+
+const STORY_PLAY_PATTERN = /\bplay\s*[:(]|\bexpect\s*\(|\buserEvent\.|\bwithin\s*\(/;
+
+function normalizePath(filePath) {
+  return filePath.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function isIgnoredFile(relPath) {
+  const norm = normalizePath(relPath);
+  if (IGNORED_FILES.has(norm)) return true;
+  if (norm.startsWith('docs/') || norm.endsWith('.md')) return true;
+  const segments = norm.split('/');
+  return segments.some((seg) => IGNORED_DIRS.has(seg));
+}
+
+function isCodeFile(relPath) {
+  return CODE_EXTENSIONS.has(path.extname(relPath).toLowerCase());
+}
+
+function isTestOrStoryFile(relPath) {
+  const norm = normalizePath(relPath);
+  if (/\.(test|spec|stories)\.[cm]?[jt]sx?$/i.test(norm)) return true;
+  if (/(^|\/)(__tests__|e2e|tests)\//i.test(norm)) return true;
+  return false;
+}
+
+function isStoryFile(relPath) {
+  return /\.stories\.[cm]?[jt]sx?$/i.test(normalizePath(relPath));
+}
+
+function isImplFile(relPath) {
+  const norm = normalizePath(relPath);
+  if (isIgnoredFile(norm) || isTestOrStoryFile(norm)) return false;
+  if (!IMPL_EXTENSIONS.has(path.extname(norm).toLowerCase())) return false;
+  return (
+    norm.startsWith('packages/') ||
+    norm.startsWith('apps/') ||
+    norm.startsWith('db/') ||
+    norm.startsWith('src/')
+  );
+}
+
+function isPureCommentLine(line) {
+  const trimmed = line.trim();
+  return (
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('*') ||
+    trimmed.startsWith('/*')
+  );
+}
+
+function runGit(args, cwd) {
+  try {
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 20 * 1024 * 1024,
+    });
+  } catch {
+    return null;
+  }
+}
+
+function isGitRepo(cwd) {
+  const out = runGit(['rev-parse', '--is-inside-work-tree'], cwd);
+  return out !== null && out.trim() === 'true';
+}
+
+function resolveBaseRef(baseArg, cwd) {
+  const candidates = [];
+  if (baseArg) {
+    candidates.push(`origin/${baseArg}`, baseArg);
+  }
+  if (process.env.GITHUB_BASE_REF) {
+    candidates.push(`origin/${process.env.GITHUB_BASE_REF}`, process.env.GITHUB_BASE_REF);
+  }
+  for (const ref of candidates) {
+    if (runGit(['rev-parse', '--verify', '--quiet', ref], cwd) !== null) {
+      return ref;
+    }
+  }
+  if (runGit(['rev-parse', '--verify', '--quiet', 'HEAD~1'], cwd) !== null) {
+    return 'HEAD~1';
+  }
+  return null;
+}
+
+/**
+ * Parse unified diff (`-U0`) to extract:
+ * - addedLinesByFile: Map<file, Array<{ line: number, text: string }>>
+ * - touchedPlayStories: Set<file>
+ * - changedFiles: Set<file>
+ */
+function parseUnifiedDiff(diffText, addedLinesByFile, touchedPlayStories, changedFiles) {
+  if (!diffText) return;
+  let currentFile = null;
+  let currentLine = 0;
+
+  for (const rawLine of diffText.split('\n')) {
+    if (rawLine.startsWith('+++ b/')) {
+      currentFile = normalizePath(rawLine.slice(6).trim());
+      changedFiles.add(currentFile);
+      continue;
+    }
+    if (rawLine.startsWith('+++ /dev/null')) {
+      currentFile = null;
+      continue;
+    }
+    const hunkMatch = rawLine.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunkMatch) {
+      currentLine = Number.parseInt(hunkMatch[1], 10);
+      continue;
+    }
+    if (!currentFile) continue;
+
+    if (rawLine.startsWith('+') && !rawLine.startsWith('+++')) {
+      const text = rawLine.slice(1);
+      if (!addedLinesByFile.has(currentFile)) {
+        addedLinesByFile.set(currentFile, []);
+      }
+      addedLinesByFile.get(currentFile).push({ line: currentLine, text });
+      if (isStoryFile(currentFile) && STORY_PLAY_PATTERN.test(text)) {
+        touchedPlayStories.add(currentFile);
+      }
+      currentLine += 1;
+    } else if (rawLine.startsWith('-') && !rawLine.startsWith('---')) {
+      const text = rawLine.slice(1);
+      if (isStoryFile(currentFile) && STORY_PLAY_PATTERN.test(text)) {
+        touchedPlayStories.add(currentFile);
+      }
+    }
+  }
+}
+
+function collectFileLines(absPath, relPath, addedLinesByFile, touchedPlayStories, changedFiles) {
+  const norm = normalizePath(relPath);
+  if (isIgnoredFile(norm)) return;
+  changedFiles.add(norm);
+  if (!isCodeFile(norm)) return;
+
+  let content;
+  try {
+    content = fs.readFileSync(absPath, 'utf8');
+  } catch {
+    return;
+  }
+
+  const lines = content.split('\n');
+  const entries = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    entries.push({ line: i + 1, text: lines[i] });
+    if (isStoryFile(norm) && STORY_PLAY_PATTERN.test(lines[i])) {
+      touchedPlayStories.add(norm);
+    }
+  }
+  addedLinesByFile.set(norm, entries);
+}
+
+function walkWorkspace(rootDir, currentDir, results) {
+  const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (IGNORED_DIRS.has(entry.name)) continue;
+    const absPath = path.join(currentDir, entry.name);
+    const relPath = normalizePath(path.relative(rootDir, absPath));
+    if (entry.isDirectory()) {
+      walkWorkspace(rootDir, absPath, results);
+    } else if (entry.isFile() && !isIgnoredFile(relPath)) {
+      results.push({ absPath, relPath });
+    }
+  }
+}
+
+function parseArgs(argv) {
+  const opts = { staged: false, all: false, base: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--staged') {
+      opts.staged = true;
+    } else if (arg === '--all') {
+      opts.all = true;
+    } else if (arg === '--base' && argv[i + 1]) {
+      opts.base = argv[i + 1];
+      i += 1;
+    }
+  }
+  return opts;
+}
+
+function appendStepSummary(markdown) {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  try {
+    fs.appendFileSync(summaryPath, `${markdown}\n`, 'utf8');
+  } catch {
+    // Ignore summary write errors outside CI
+  }
+}
+
+function main() {
+  const cwd = process.cwd();
+  const opts = parseArgs(process.argv.slice(2));
+  const inGit = isGitRepo(cwd);
+
+  const addedLinesByFile = new Map();
+  const touchedPlayStories = new Set();
+  const changedFiles = new Set();
+
+  let modeLabel = 'workspace-scan';
+
+  if (opts.all || !inGit) {
+    modeLabel = inGit ? 'full-scan' : 'non-git-workspace-scan';
+    const files = [];
+    walkWorkspace(cwd, cwd, files);
+    for (const file of files) {
+      collectFileLines(file.absPath, file.relPath, addedLinesByFile, touchedPlayStories, changedFiles);
+    }
+  } else if (opts.staged) {
+    modeLabel = 'staged';
+    const diff = runGit(['diff', '--cached', '-U0', '--diff-filter=AM'], cwd);
+    parseUnifiedDiff(diff, addedLinesByFile, touchedPlayStories, changedFiles);
+    const names = runGit(['diff', '--cached', '--name-only'], cwd);
+    if (names) {
+      for (const f of names.split('\n').map((s) => s.trim()).filter(Boolean)) {
+        changedFiles.add(normalizePath(f));
+      }
+    }
+  } else if (opts.base || process.env.GITHUB_BASE_REF) {
+    const baseRef = resolveBaseRef(opts.base, cwd);
+    if (baseRef) {
+      modeLabel = `git-diff (${baseRef}...HEAD)`;
+      const diff = runGit(['diff', '-U0', '--diff-filter=AM', `${baseRef}...HEAD`], cwd);
+      parseUnifiedDiff(diff, addedLinesByFile, touchedPlayStories, changedFiles);
+      const names = runGit(['diff', '--name-only', `${baseRef}...HEAD`], cwd);
+      if (names) {
+        for (const f of names.split('\n').map((s) => s.trim()).filter(Boolean)) {
+          changedFiles.add(normalizePath(f));
+        }
+      }
+    } else {
+      modeLabel = 'full-scan-fallback';
+      const files = [];
+      walkWorkspace(cwd, cwd, files);
+      for (const file of files) {
+        collectFileLines(file.absPath, file.relPath, addedLinesByFile, touchedPlayStories, changedFiles);
+      }
+    }
+  } else {
+    modeLabel = 'working-tree (staged + unstaged + untracked)';
+    const stagedDiff = runGit(['diff', '--cached', '-U0', '--diff-filter=AM'], cwd);
+    parseUnifiedDiff(stagedDiff, addedLinesByFile, touchedPlayStories, changedFiles);
+
+    const unstagedDiff = runGit(['diff', '-U0', '--diff-filter=AM'], cwd);
+    parseUnifiedDiff(unstagedDiff, addedLinesByFile, touchedPlayStories, changedFiles);
+
+    for (const args of [['diff', '--cached', '--name-only'], ['diff', '--name-only']]) {
+      const names = runGit(args, cwd);
+      if (names) {
+        for (const f of names.split('\n').map((s) => s.trim()).filter(Boolean)) {
+          changedFiles.add(normalizePath(f));
+        }
+      }
+    }
+
+    const untracked = runGit(['ls-files', '--others', '--exclude-standard'], cwd);
+    if (untracked) {
+      for (const rel of untracked.split('\n').map((s) => s.trim()).filter(Boolean)) {
+        const absPath = path.join(cwd, rel);
+        if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+          collectFileLines(absPath, rel, addedLinesByFile, touchedPlayStories, changedFiles);
+        }
+      }
+    }
+  }
+
+  // 1. Check forbidden patterns
+  const violations = [];
+  for (const [relPath, lines] of addedLinesByFile.entries()) {
+    if (isIgnoredFile(relPath) || !isCodeFile(relPath)) continue;
+    for (const { line, text } of lines) {
+      if (isPureCommentLine(text)) continue;
+      for (const rule of FORBIDDEN_PATTERNS) {
+        if (rule.regex.test(text)) {
+          violations.push({ file: relPath, line, rule: rule.name, snippet: text.trim() });
+        }
+      }
+    }
+  }
+
+  // 2. Check co-modification of implementation + test / play assertions
+  const modifiedImplFiles = [];
+  const modifiedTestFiles = [];
+
+  for (const relPath of [...changedFiles].sort()) {
+    if (isIgnoredFile(relPath)) continue;
+    if (isTestOrStoryFile(relPath)) {
+      modifiedTestFiles.push(relPath);
+    } else if (isImplFile(relPath)) {
+      modifiedImplFiles.push(relPath);
+    }
+  }
+
+  const hasCoModification =
+    modeLabel !== 'full-scan' &&
+    modeLabel !== 'non-git-workspace-scan' &&
+    modeLabel !== 'full-scan-fallback' &&
+    modifiedImplFiles.length > 0 &&
+    modifiedTestFiles.length > 0;
+
+  if (hasCoModification) {
+    console.error(
+      `\n${BOLD_RED}================================================================${RESET}`
+    );
+    console.error(
+      `${BOLD_RED}[RED WARNING] 同一次變更同時修改實作與測試檔／play 斷言（批次確認第 1 項）${RESET}`
+    );
+    console.error(
+      `${BOLD_RED}================================================================${RESET}`
+    );
+    console.error(`${RED}測試檔／Storybook play 異動清單：${RESET}`);
+    for (const file of modifiedTestFiles) {
+      const playTag = touchedPlayStories.has(file) ? ' [含 play 斷言異動]' : '';
+      console.error(`  ${RED}- ${file}${playTag}${RESET}`);
+    }
+    console.error(`${YELLOW}同批次異動之實作檔清單：${RESET}`);
+    for (const file of modifiedImplFiles) {
+      console.error(`  ${YELLOW}- ${file}${RESET}`);
+    }
+    console.error(
+      `${RED}請人工審查確認上述測試變動非為弱化斷言或迎合缺陷實作。${RESET}\n`
+    );
+
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      console.log(
+        `::warning title=Test & Implementation Co-Modification::Modified ${modifiedTestFiles.length} test/story file(s) alongside ${modifiedImplFiles.length} implementation file(s). Review as Batch Sign-off Priority #1.`
+      );
+      const summaryLines = [
+        '### 🔴 [批次確認第 1 項] 同 PR 同時修改實作與測試檔／`play` 斷言',
+        '',
+        '**測試檔／Storybook `play` 異動：**',
+        ...modifiedTestFiles.map(
+          (f) => `- \`${f}\`${touchedPlayStories.has(f) ? ' (**含 `play` 斷言異動**)' : ''}`
+        ),
+        '',
+        '**實作檔異動：**',
+        ...modifiedImplFiles.map((f) => `- \`${f}\``),
+        '',
+      ];
+      appendStepSummary(summaryLines.join('\n'));
+    }
+  }
+
+  if (violations.length > 0) {
+    console.error(
+      `${BOLD_RED}[FAIL] 偵測到禁止新增的測試弱化標記（skip / only / fixme），共 ${violations.length} 處：${RESET}`
+    );
+    for (const v of violations) {
+      console.error(`  ${RED}- ${v.file}:${v.line} [${v.rule}] ${v.snippet}${RESET}`);
+      if (process.env.GITHUB_ACTIONS === 'true') {
+        console.log(
+          `::error file=${v.file},line=${v.line}::Forbidden test modifier "${v.rule}" detected: ${v.snippet}`
+        );
+      }
+    }
+    console.error(
+      `${RED}請移除所有 .skip / .only / .fixme 標記後重新執行檢查。${RESET}`
+    );
+    process.exit(1);
+  }
+
+  console.log(
+    `${GREEN}[PASS] check-test-integrity (${modeLabel}): 未發現新增 skip / only / fixme 標記。${RESET}`
+  );
+  process.exit(0);
+}
+
+main();

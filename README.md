@@ -6,13 +6,16 @@ Monorepo skeleton and deterministic 0-token testing foundation (`Vitest` + `Post
 
 ```bash
 pnpm install
+pnpm verify
 ```
 
 ### Standard Test & Quality Commands
 
 | Command | Scope |
 |---|---|
-| `pnpm test:unit` | Pure TS/React unit tests across workspaces (`@front-test/core`, `@front-test/api`, etc.) |
+| `pnpm verify` | One-command full verification gate (`check:integrity --all` + `typecheck` + `lint` + `build` + `test:unit` + `test:db` + `test:ui` + `test:e2e`) |
+| `pnpm build` | Build all workspaces that define a `build` script |
+| `pnpm test:unit` | Pure TS/React unit tests across workspaces (`@front-test/core`, `@front-test/api`, `@front-test/connector`, `@front-test/extension`) |
 | `pnpm test:db` | Real PostgreSQL + Flyway RLS / CASL / free-tier quota integration tests |
 | `pnpm test:ui` | Storybook 9 + Vitest Browser Mode + a11y + editor interaction `play` tests |
 | `pnpm test:e2e` | Playwright core E2E flows with dual-viewport screenshots and video report |

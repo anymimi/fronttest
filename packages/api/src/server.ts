@@ -663,6 +663,24 @@ export function createApiServer(options: ApiServerOptions = {}): Server {
         return;
       }
 
+      // GET /api/projects/:id
+      const getProjectMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
+      if (method === "GET" && getProjectMatch?.[1]) {
+        const actor = extractActor(req, tokenSecret);
+        const projectId = decodeURIComponent(getProjectMatch[1]);
+        assertCan(
+          actor,
+          "read",
+          asProjectSubject({ id: projectId, tenantId: actor.tenantId }),
+        );
+        const project = await repository.getProject(actor.tenantId, projectId);
+        if (!project) {
+          throw new NotFoundError(`Project "${projectId}" not found.`);
+        }
+        sendJson(res, 200, { project });
+        return;
+      }
+
       // DELETE /api/projects/:id
       const deleteMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
       if (method === "DELETE" && deleteMatch?.[1]) {

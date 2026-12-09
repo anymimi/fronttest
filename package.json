@@ -10,6 +10,7 @@
   },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
+    "build": "pnpm -r --if-present build",
     "test:unit": "pnpm -r --if-present test:unit",
     "test:db": "pnpm -r --if-present test:db",
     "test:ui": "pnpm -r --if-present test:ui",
@@ -17,7 +18,8 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
     "check:integrity": "node scripts/check-test-integrity.mjs",
-    "diagnose:browser": "node scripts/playwright-diagnose.mjs"
+    "diagnose:browser": "node scripts/playwright-diagnose.mjs",
+    "verify": "node scripts/check-test-integrity.mjs --all && pnpm typecheck && pnpm lint && pnpm build && pnpm test:unit && pnpm test:db && pnpm test:ui && pnpm test:e2e"
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",

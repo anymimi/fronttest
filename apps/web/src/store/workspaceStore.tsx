@@ -8,6 +8,7 @@ import React, {
   useState,
 } from "react";
 import type { PrototypeDocument } from "@front-test/core";
+import { getCloudApiClient } from "../data/cloudApiClient";
 import {
   createTenantProject,
   fetchTenantProjects,
@@ -91,7 +92,10 @@ export function WorkspaceStoreProvider({
     setProjectError(null);
 
     try {
-      const result = await fetchTenantProjects(tenantId);
+      const apiClient = getCloudApiClient();
+      const result = apiClient
+        ? await apiClient.listProjects()
+        : await fetchTenantProjects(tenantId);
       if (seq !== requestSeqRef.current) {
         return;
       }
@@ -117,7 +121,10 @@ export function WorkspaceStoreProvider({
 
   const login = useCallback(
     async (email: string, password: string) => {
-      const nextSession = await signInUser(email, password);
+      const apiClient = getCloudApiClient();
+      const nextSession = apiClient
+        ? (await apiClient.login({ email })).session
+        : await signInUser(email, password);
       const defaultTenant = nextSession.tenants[0]?.id ?? null;
       clearTenantState();
       setSession(nextSession);
@@ -132,6 +139,7 @@ export function WorkspaceStoreProvider({
 
   const logout = useCallback(() => {
     requestSeqRef.current += 1;
+    getCloudApiClient()?.clearSession();
     clearTenantState();
     setSession(null);
     setActiveTenantId(null);
@@ -147,6 +155,11 @@ export function WorkspaceStoreProvider({
       clearTenantState();
       setActiveTenantId(nextTenantId);
       updateBrowserUrl("/workspace", nextTenantId);
+      const apiClient = getCloudApiClient();
+      if (apiClient) {
+        const nextRole = session.tenants.find((t) => t.id === nextTenantId)?.role;
+        await apiClient.switchTenant(nextTenantId, nextRole);
+      }
       await loadTenantData(nextTenantId);
     },
     [activeTenantId, clearTenantState, loadTenantData, session],
@@ -162,10 +175,10 @@ export function WorkspaceStoreProvider({
       if (!activeTenantId) {
         throw new Error("No active tenant selected.");
       }
-      const { summary, document } = await createTenantProject(
-        activeTenantId,
-        title,
-      );
+      const apiClient = getCloudApiClient();
+      const { summary, document } = apiClient
+        ? await apiClient.createProject(title)
+        : await createTenantProject(activeTenantId, title);
       setProjects((prev) => [summary, ...prev]);
       setDocumentCache((prev) => ({ ...prev, [document.id]: document }));
       setActiveProjectId(document.id);
@@ -217,6 +230,37 @@ export function WorkspaceStoreProvider({
       if (!activeTenantId) {
         throw new Error("No active tenant selected.");
       }
+      const apiClient = getCloudApiClient();
+      if (apiClient) {
+        let targetProjectId = activeProjectId;
+        let baseSummary: ProjectSummary | null = null;
+        if (!targetProjectId) {
+          const created = await apiClient.createProject("Captured Prototype");
+          targetProjectId = created.document.id;
+          baseSummary = created.summary;
+        }
+        const { document } = await apiClient.importCapture(
+          targetProjectId,
+          rawJson,
+        );
+        const summary: ProjectSummary = baseSummary ?? {
+          id: document.id,
+          tenantId: activeTenantId,
+          title: document.title,
+          updatedAt: document.updatedAt,
+          nodeCount: document.nodes.length,
+          sourceUrl: document.sourceUrl,
+        };
+        setProjects((prev) => [
+          summary,
+          ...prev.filter((item) => item.id !== summary.id),
+        ]);
+        setDocumentCache((prev) => ({ ...prev, [document.id]: document }));
+        setActiveProjectId(document.id);
+        updateBrowserUrl(`/editor/${document.id}`, activeTenantId);
+        return document;
+      }
+
       const { summary, document } = await importCaptureToTenant(
         activeTenantId,
         rawJson,
@@ -230,7 +274,7 @@ export function WorkspaceStoreProvider({
       updateBrowserUrl(`/editor/${document.id}`, activeTenantId);
       return document;
     },
-    [activeTenantId],
+    [activeProjectId, activeTenantId],
   );
 
   useEffect(() => {

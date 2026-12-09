@@ -14,7 +14,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test:unit": "vitest run src/__tests__/unit.test.ts",
+    "test:unit": "vitest run src/__tests__/unit.test.ts src/__tests__/http.test.ts",
     "test:db": "node scripts/run-db-tests.mjs"
   },
   "dependencies": {

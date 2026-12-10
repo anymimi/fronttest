@@ -1,22 +1,43 @@
-import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "./fixtures";
+
+async function expectNoA11yViolations(
+  page: import("@playwright/test").Page,
+  pageLabel: string,
+): Promise<void> {
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(
+    results.violations,
+    `Accessibility violations on ${pageLabel}:\n${results.violations
+      .map((v) => `- [${v.impact ?? "unknown"}] ${v.id}: ${v.help}`)
+      .join("\n")}`,
+  ).toEqual([]);
+}
 
 async function loginToWorkspace(
   page: import("@playwright/test").Page,
+  options?: { auditA11y?: boolean },
 ): Promise<void> {
   await page.goto("/");
   await expect(page.getByTestId("login-form")).toBeVisible();
+  if (options?.auditA11y) {
+    await expectNoA11yViolations(page, "Login Page");
+  }
   await page.getByTestId("login-email-input").fill("owner@front-test.dev");
   await page.getByTestId("login-password-input").fill("demo-pass");
   await page.getByTestId("login-submit-button").click();
   await expect(page).toHaveURL(/\/workspace\?tenant=tenant-alpha/);
   await expect(page.getByTestId("workspace-project-list")).toBeVisible();
+  if (options?.auditA11y) {
+    await expectNoA11yViolations(page, "Workspace Page");
+  }
 }
 
 test.describe("Cloud Core E2E", () => {
   test("1. Login -> Workspace -> Create and open prototype document", async ({
     page,
   }) => {
-    await loginToWorkspace(page);
+    await loginToWorkspace(page, { auditA11y: true });
 
     // Existing Tenant Alpha projects should be visible
     await expect(page.getByTestId("project-card-alpha-checkout")).toBeVisible();
@@ -34,6 +55,7 @@ test.describe("Cloud Core E2E", () => {
       "Launch Flow Spec",
     );
     await expect(page.getByTestId("prototype-editor")).toBeVisible();
+    await expectNoA11yViolations(page, "Editor Page");
 
     // Navigate back and open an existing project
     await page.getByTestId("editor-back-button").click();

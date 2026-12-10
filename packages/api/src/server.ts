@@ -34,6 +34,12 @@ import {
   assertProjectQuota,
   type FreeTierLimits,
 } from "./limits/freeTier.js";
+import {
+  CreateProjectRequestSchema,
+  LoginRequestSchema,
+  SwitchTenantRequestSchema,
+} from "./contracts.js";
+import { buildOpenApiDocument } from "./openapi.js";
 
 export interface ProjectRecord {
   id: string;
@@ -389,25 +395,6 @@ export class BadRequestError extends Error {
   }
 }
 
-const RoleSchema = z.enum(["owner", "editor", "viewer"]);
-
-const LoginRequestSchema = z.object({
-  userId: z.string().min(1),
-  email: z.string().email().optional(),
-  tenantId: z.string().uuid(),
-  role: RoleSchema.default("owner"),
-});
-
-const SwitchTenantRequestSchema = z.object({
-  tenantId: z.string().uuid(),
-  role: RoleSchema.optional(),
-});
-
-const CreateProjectRequestSchema = z.object({
-  name: z.string().min(1).max(120),
-  document: z.unknown().optional(),
-});
-
 export function signAuthToken(actor: AuthActor, secret: string): string {
   const payload = Buffer.from(JSON.stringify(actor), "utf8").toString(
     "base64url",
@@ -550,6 +537,11 @@ export function createApiServer(options: ApiServerOptions = {}): Server {
 
       if (method === "GET" && pathname === "/health") {
         sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/openapi.json") {
+        sendJson(res, 200, buildOpenApiDocument());
         return;
       }
 

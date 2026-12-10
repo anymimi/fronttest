@@ -19,6 +19,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "1.60.0",
     "@storybook/addon-a11y": "^9.1.21",
     "@storybook/addon-vitest": "^9.1.21",

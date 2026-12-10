@@ -13,7 +13,7 @@ concurrency:
 jobs:
   integrity-guard:
     name: Test Integrity Guard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
   unit:
     name: Typecheck, Lint, Build & Unit
     needs: integrity-guard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -68,10 +68,13 @@ jobs:
       - name: Run unit tests
         run: pnpm -r --if-present test:unit
 
+      - name: Run guard & diagnosis script tests
+        run: pnpm test:scripts
+
   db:
     name: DB & RLS Integration Tests
     needs: integrity-guard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -94,7 +97,7 @@ jobs:
   ui:
     name: Storybook UI & A11y Tests
     needs: integrity-guard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -123,7 +126,7 @@ jobs:
       - unit
       - db
       - ui
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -153,3 +156,31 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 14
+
+  summary:
+    name: Acceptance Summary
+    if: always()
+    needs:
+      - integrity-guard
+      - unit
+      - db
+      - ui
+      - e2e
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Publish five-gate status & sign-off checklist
+        env:
+          GATE_INTEGRITY_RESULT: ${{ needs.integrity-guard.result }}
+          GATE_UNIT_RESULT: ${{ needs.unit.result }}
+          GATE_DB_RESULT: ${{ needs.db.result }}
+          GATE_UI_RESULT: ${{ needs.ui.result }}
+          GATE_E2E_RESULT: ${{ needs.e2e.result }}
+        run: node scripts/generate-acceptance-report.mjs --no-file --no-exec

@@ -12,6 +12,8 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "build": "pnpm -r --if-present build",
     "test:unit": "pnpm -r --if-present test:unit",
+    "test:scripts": "node --test scripts/test-scripts.mjs",
+    "test:coverage": "pnpm -r --if-present test:coverage",
     "test:db": "pnpm -r --if-present test:db",
     "test:ui": "pnpm -r --if-present test:ui",
     "test:e2e": "pnpm -r --if-present test:e2e",
@@ -19,10 +21,12 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "check:integrity": "node scripts/check-test-integrity.mjs",
     "diagnose:browser": "node scripts/playwright-diagnose.mjs",
-    "verify": "node scripts/check-test-integrity.mjs --all && pnpm typecheck && pnpm lint && pnpm build && pnpm test:unit && pnpm test:db && pnpm test:ui && pnpm test:e2e"
+    "report:acceptance": "node scripts/generate-acceptance-report.mjs",
+    "verify": "node scripts/check-test-integrity.mjs --all && pnpm typecheck && pnpm lint && pnpm build && pnpm test:unit && pnpm test:scripts && pnpm test:db && pnpm test:ui && pnpm test:e2e"
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",
+    "@vitest/coverage-v8": "^3.2.4",
     "eslint": "^9.20.0",
     "globals": "^15.15.0",
     "typescript": "^5.7.3",

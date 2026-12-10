@@ -72,6 +72,8 @@ export function PrototypeEditor({
   const [history, setHistory] = useState<HistoryState<PrototypeDocument>>(() =>
     createHistory(initialDocument),
   );
+  const historyRef = useRef<HistoryState<PrototypeDocument>>(history);
+  historyRef.current = history;
   const [internalScale, setInternalScale] = useState<number>(
     controlledScale ?? 1,
   );
@@ -95,7 +97,9 @@ export function PrototypeEditor({
   useEffect(() => {
     if (initialDocIdRef.current !== initialDocument.id) {
       initialDocIdRef.current = initialDocument.id;
-      setHistory(createHistory(initialDocument));
+      const nextHistory = createHistory(initialDocument);
+      historyRef.current = nextHistory;
+      setHistory(nextHistory);
       setSelectedNodeId(initialDocument.nodes[0]?.id ?? null);
       setDraftTexts({});
       setInteraction(null);
@@ -111,7 +115,9 @@ export function PrototypeEditor({
 
   const commitDocument = useCallback(
     (nextDoc: PrototypeDocument) => {
-      setHistory((prev) => pushHistory(prev, nextDoc));
+      const nextHistory = pushHistory(historyRef.current, nextDoc);
+      historyRef.current = nextHistory;
+      setHistory(nextHistory);
       onChange?.(nextDoc);
     },
     [onChange],
@@ -119,24 +125,24 @@ export function PrototypeEditor({
 
   const handleUndo = useCallback(() => {
     if (readOnly || composingRef.current) return;
-    setHistory((prev) => {
-      if (!canUndo(prev)) return prev;
-      const next = undoHistory(prev);
-      setDraftTexts({});
-      onChange?.(next.present);
-      return next;
-    });
+    const prev = historyRef.current;
+    if (!canUndo(prev)) return;
+    const next = undoHistory(prev);
+    historyRef.current = next;
+    setHistory(next);
+    setDraftTexts({});
+    onChange?.(next.present);
   }, [onChange, readOnly]);
 
   const handleRedo = useCallback(() => {
     if (readOnly || composingRef.current) return;
-    setHistory((prev) => {
-      if (!canRedo(prev)) return prev;
-      const next = redoHistory(prev);
-      setDraftTexts({});
-      onChange?.(next.present);
-      return next;
-    });
+    const prev = historyRef.current;
+    if (!canRedo(prev)) return;
+    const next = redoHistory(prev);
+    historyRef.current = next;
+    setHistory(next);
+    setDraftTexts({});
+    onChange?.(next.present);
   }, [onChange, readOnly]);
 
   const handleKeyDown = useCallback(
@@ -175,22 +181,23 @@ export function PrototypeEditor({
 
   const commitNodeRect = useCallback(
     (nodeId: string, nextRect: NodeRect) => {
-      setHistory((prev) => {
-        const currentDoc = prev.present;
-        const target = currentDoc.nodes.find((n) => n.id === nodeId);
-        if (!target || rectsEqual(target.rect, nextRect)) {
-          return prev;
-        }
-        const nextDoc: PrototypeDocument = {
-          ...currentDoc,
-          updatedAt: new Date().toISOString(),
-          nodes: currentDoc.nodes.map((node) =>
-            node.id === nodeId ? { ...node, rect: nextRect } : node,
-          ),
-        };
-        onChange?.(nextDoc);
-        return pushHistory(prev, nextDoc);
-      });
+      const prev = historyRef.current;
+      const currentDoc = prev.present;
+      const target = currentDoc.nodes.find((n) => n.id === nodeId);
+      if (!target || rectsEqual(target.rect, nextRect)) {
+        return;
+      }
+      const nextDoc: PrototypeDocument = {
+        ...currentDoc,
+        updatedAt: new Date().toISOString(),
+        nodes: currentDoc.nodes.map((node) =>
+          node.id === nodeId ? { ...node, rect: nextRect } : node,
+        ),
+      };
+      const nextHistory = pushHistory(prev, nextDoc);
+      historyRef.current = nextHistory;
+      setHistory(nextHistory);
+      onChange?.(nextDoc);
     },
     [onChange],
   );

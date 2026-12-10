@@ -8,13 +8,17 @@
   "exports": {
     ".": "./src/index.ts",
     "./auth": "./src/auth/abilities.ts",
+    "./contracts": "./src/contracts.ts",
     "./db": "./src/db/tenantPool.ts",
     "./limits": "./src/limits/freeTier.ts",
+    "./openapi": "./src/openapi.ts",
     "./server": "./src/server.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test:unit": "vitest run src/__tests__/unit.test.ts src/__tests__/http.test.ts",
+    "generate:openapi": "node scripts/generate-openapi.mjs",
+    "test:unit": "vitest run src/__tests__/unit.test.ts src/__tests__/http.test.ts src/__tests__/openapi.test.ts",
+    "test:coverage": "vitest run --coverage src/__tests__/unit.test.ts src/__tests__/http.test.ts src/__tests__/openapi.test.ts",
     "test:db": "node scripts/run-db-tests.mjs"
   },
   "dependencies": {

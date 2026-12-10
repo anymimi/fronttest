@@ -4,5 +4,16 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/__tests__/**/*.test.ts"],
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "json-summary"],
+      include: ["src/**/*.ts"],
+      exclude: ["src/__tests__/**"],
+      thresholds: {
+        lines: 70,
+        functions: 70,
+        statements: 70,
+      },
+    },
   },
 });

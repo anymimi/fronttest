@@ -3,8 +3,17 @@
  * Test Integrity & Anti-Cheating Guard
  *
  * Rules:
- * 1. HARD FAIL (exit 1): Reject newly added test.skip / it.skip / describe.skip / .only / test.fixme / it.fixme / describe.fixme.
- * 2. RED WARNING (exit 0): Flag when the same commit/PR/change-set modifies both implementation files and test files or Storybook `play` assertions.
+ * 1. HARD FAIL (exit 1):
+ *    - Reject newly added test.skip / it.skip / describe.skip / .only / test.fixme / it.fixme / describe.fixme.
+ *    - In test/story files (added lines or --all), also reject:
+ *      - test.todo / it.todo / describe.todo
+ *      - xit( / xtest( / xdescribe( / fit( / fdescribe(
+ *      - empty test bodies (e.g. it("...", () => {}), test("...", async () => {}))
+ *      - tautology assertions (e.g. expect(true).toBe(true), expect(false).toBe(false), expect(1).toBe(1))
+ *      - lint/type suppressions: eslint-disable, @ts-ignore, @ts-nocheck
+ * 2. RED WARNING (exit 0):
+ *    - Flag when the same commit/PR/change-set modifies both implementation files and test files or Storybook `play` assertions.
+ *    - Flag newly added commented-out `// expect(` in test/story files for human review.
  *
  * Usage:
  *   node scripts/check-test-integrity.mjs              # Local working tree (staged + unstaged + untracked)
@@ -51,6 +60,7 @@ const IGNORED_DIRS = new Set([
 
 const IGNORED_FILES = new Set([
   'scripts/check-test-integrity.mjs',
+  'scripts/test-scripts.mjs',
 ]);
 
 const FORBIDDEN_PATTERNS = [
@@ -61,6 +71,41 @@ const FORBIDDEN_PATTERNS = [
   { name: 'test.fixme', regex: /\btest\.fixme\b/ },
   { name: 'it.fixme', regex: /\bit\.fixme\b/ },
   { name: 'describe.fixme', regex: /\bdescribe\.fixme\b/ },
+];
+
+const TEST_FILE_FORBIDDEN_CODE_PATTERNS = [
+  { name: 'test.todo', regex: /\btest\.todo\b/ },
+  { name: 'it.todo', regex: /\bit\.todo\b/ },
+  { name: 'describe.todo', regex: /\bdescribe\.todo\b/ },
+  { name: 'xit(', regex: /\bxit\s*\(/ },
+  { name: 'xtest(', regex: /\bxtest\s*\(/ },
+  { name: 'xdescribe(', regex: /\bxdescribe\s*\(/ },
+  { name: 'fit(', regex: /\bfit\s*\(/ },
+  { name: 'fdescribe(', regex: /\bfdescribe\s*\(/ },
+  {
+    name: 'empty-test-body',
+    regex:
+      /\b(?:test|it)\s*\(\s*(?:(['"`])(?:\\.|(?!\1).)*\1)\s*,\s*(?:async\s*)?(?:\([^)]*\)\s*=>|function\s*\([^)]*\))\s*\{\s*\}\s*\)/,
+  },
+  {
+    name: 'tautology-assertion',
+    regex:
+      /\bexpect\s*\(\s*(true|false|\d+|(['"`])(?:\\.|(?!\2).)*\2)\s*\)\s*\.\s*(?:toBe|toEqual|toStrictEqual)\s*\(\s*\1\s*\)/,
+  },
+];
+
+const MULTILINE_EMPTY_TEST_OPEN_RE =
+  /\b(?:test|it)\s*\(\s*(?:(['"`])(?:\\.|(?!\1).)*\1)\s*,\s*(?:async\s*)?(?:\([^)]*\)\s*=>|function\s*\([^)]*\))\s*\{\s*$/;
+const MULTILINE_EMPTY_TEST_CLOSE_RE = /^\s*\}\s*\)\s*;?\s*$/;
+
+const TEST_FILE_FORBIDDEN_DIRECTIVE_PATTERNS = [
+  { name: 'eslint-disable', regex: /\beslint-disable(?:-next-line|-line)?\b/ },
+  { name: '@ts-ignore', regex: /@ts-ignore\b/ },
+  { name: '@ts-nocheck', regex: /@ts-nocheck\b/ },
+];
+
+const TEST_FILE_WARNING_PATTERNS = [
+  { name: 'commented-expect', regex: /\/\/\s*expect\s*\(/ },
 ];
 
 const STORY_PLAY_PATTERN = /\bplay\s*[:(]|\bexpect\s*\(|\buserEvent\.|\bwithin\s*\(/;
@@ -337,15 +382,59 @@ function main() {
     }
   }
 
-  // 1. Check forbidden patterns
+  // 1. Check forbidden patterns & test-file warnings
   const violations = [];
+  const commentedExpectWarnings = [];
   for (const [relPath, lines] of addedLinesByFile.entries()) {
     if (isIgnoredFile(relPath) || !isCodeFile(relPath)) continue;
-    for (const { line, text } of lines) {
+    const isTestFile = isTestOrStoryFile(relPath);
+    for (let idx = 0; idx < lines.length; idx += 1) {
+      const { line, text } = lines[idx];
+
+      if (isTestFile) {
+        for (const rule of TEST_FILE_FORBIDDEN_DIRECTIVE_PATTERNS) {
+          if (rule.regex.test(text)) {
+            violations.push({ file: relPath, line, rule: rule.name, snippet: text.trim() });
+          }
+        }
+        for (const rule of TEST_FILE_WARNING_PATTERNS) {
+          if (rule.regex.test(text)) {
+            commentedExpectWarnings.push({
+              file: relPath,
+              line,
+              rule: rule.name,
+              snippet: text.trim(),
+            });
+          }
+        }
+      }
+
       if (isPureCommentLine(text)) continue;
+
       for (const rule of FORBIDDEN_PATTERNS) {
         if (rule.regex.test(text)) {
           violations.push({ file: relPath, line, rule: rule.name, snippet: text.trim() });
+        }
+      }
+
+      if (isTestFile) {
+        for (const rule of TEST_FILE_FORBIDDEN_CODE_PATTERNS) {
+          if (rule.regex.test(text)) {
+            violations.push({ file: relPath, line, rule: rule.name, snippet: text.trim() });
+          }
+        }
+        if (
+          MULTILINE_EMPTY_TEST_OPEN_RE.test(text) &&
+          idx + 1 < lines.length &&
+          lines[idx + 1].line === line + 1 &&
+          MULTILINE_EMPTY_TEST_CLOSE_RE.test(lines[idx + 1].text)
+        ) {
+          violations.push({
+            file: relPath,
+            line,
+            rule: 'empty-test-body',
+            snippet: `${text.trim()} ${lines[idx + 1].text.trim()}`,
+          });
         }
       }
     }
@@ -414,26 +503,61 @@ function main() {
     }
   }
 
+  if (commentedExpectWarnings.length > 0) {
+    console.error(
+      `\n${BOLD_RED}================================================================${RESET}`
+    );
+    console.error(
+      `${BOLD_RED}[RED WARNING] 偵測到測試檔內新增被註解的 // expect(，共 ${commentedExpectWarnings.length} 處（請人工審查）${RESET}`
+    );
+    console.error(
+      `${BOLD_RED}================================================================${RESET}`
+    );
+    for (const w of commentedExpectWarnings) {
+      console.error(`  ${RED}- ${w.file}:${w.line} [${w.rule}] ${w.snippet}${RESET}`);
+      if (process.env.GITHUB_ACTIONS === 'true') {
+        console.log(
+          `::warning file=${w.file},line=${w.line}::Commented-out assertion detected: ${w.snippet}`
+        );
+      }
+    }
+    console.error(
+      `${RED}請人工確認上述被註解的斷言非為規避測試失敗。${RESET}\n`
+    );
+
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      const warningSummary = [
+        '### 🔴 [人工審查警告] 測試檔內新增被註解的 `// expect(`',
+        '',
+        ...commentedExpectWarnings.map(
+          (w) => `- \`${w.file}:${w.line}\`: \`${w.snippet}\``
+        ),
+        '',
+      ];
+      appendStepSummary(warningSummary.join('\n'));
+    }
+  }
+
   if (violations.length > 0) {
     console.error(
-      `${BOLD_RED}[FAIL] 偵測到禁止新增的測試弱化標記（skip / only / fixme），共 ${violations.length} 處：${RESET}`
+      `${BOLD_RED}[FAIL] 偵測到禁止新增的測試弱化／防作弊違規項目，共 ${violations.length} 處：${RESET}`
     );
     for (const v of violations) {
       console.error(`  ${RED}- ${v.file}:${v.line} [${v.rule}] ${v.snippet}${RESET}`);
       if (process.env.GITHUB_ACTIONS === 'true') {
         console.log(
-          `::error file=${v.file},line=${v.line}::Forbidden test modifier "${v.rule}" detected: ${v.snippet}`
+          `::error file=${v.file},line=${v.line}::Forbidden test anti-pattern "${v.rule}" detected: ${v.snippet}`
         );
       }
     }
     console.error(
-      `${RED}請移除所有 .skip / .only / .fixme 標記後重新執行檢查。${RESET}`
+      `${RED}請移除所有禁止的測試弱化標記、空測試體、永真斷言與 lint/TS 抑制註解後重新執行檢查。${RESET}`
     );
     process.exit(1);
   }
 
   console.log(
-    `${GREEN}[PASS] check-test-integrity (${modeLabel}): 未發現新增 skip / only / fixme 標記。${RESET}`
+    `${GREEN}[PASS] check-test-integrity (${modeLabel}): 未發現新增測試弱化／防作弊違規項目。${RESET}`
   );
   process.exit(0);
 }

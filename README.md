@@ -23,6 +23,7 @@ pnpm verify
 | `pnpm lint` | ESLint checks across the repository |
 | `pnpm check:integrity` | Guardrail check blocking unauthorized `skip`/`fixme` additions |
 | `pnpm diagnose:browser` | Budget-capped browser diagnosis wrapper (≤10 steps, ≤2 snapshots; marks `UNVERIFIED` on limit) |
+| `pnpm dashboard` | Start the local testing & acceptance dashboard UI at `http://127.0.0.1:4180` |
 
 ## Workspace Layout
 
@@ -31,6 +32,7 @@ pnpm verify
 - `packages/connector` (`@front-test/connector`): Local connector providing ACP JSON-RPC Zod message contracts and safe real-Git CLI workspace operations.
 - `apps/web` (`@front-test/web`): Cloud React 18 + Vite + Tailwind web application and Storybook 9 UI test suite.
 - `apps/extension` (`@front-test/extension`): Chrome Extension MV3 minimal-permission capture shell and pure JS (`// @ts-check`) DOM-to-prototype capture module.
+- `apps/dashboard` (`@front-test/dashboard`): Local testing & acceptance dashboard UI (`http://127.0.0.1:4180`).
 - `db/`: Flyway PostgreSQL migrations and RLS policies.
 - `e2e/`: Playwright end-to-end test configuration and core scenarios.
 - `docs/batches/`: Per-batch acceptance criteria and sign-off records (e.g., `batch-02-acceptance.md`).

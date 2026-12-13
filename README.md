@@ -37,9 +37,11 @@ pnpm verify
 - `e2e/`: Playwright end-to-end test configuration and core scenarios.
 - `docs/batches/`: Per-batch acceptance criteria and sign-off records (e.g., `batch-02-acceptance.md`).
 
-## Specifications & AI Guidelines
+## Specifications & User Documentation
 
+- **User Manual (用戶手冊)**: [docs/USER_MANUAL.md](./docs/USER_MANUAL.md)
 - Cross-tool AI entry point: [AGENTS.md](./AGENTS.md)
 - Full testing specification: [docs/TESTING_SPEC.md](./docs/TESTING_SPEC.md)
+- GitHub benchmark & gap analysis: [docs/GITHUB_BENCHMARK.md](./docs/GITHUB_BENCHMARK.md)
 - Project AI skill: [.agents/skills/front-test-engineering/SKILL.md](./.agents/skills/front-test-engineering/SKILL.md)
 - Kickoff acceptance template: [docs/ACCEPTANCE_TEMPLATE.md](./docs/ACCEPTANCE_TEMPLATE.md)

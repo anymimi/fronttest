@@ -2,10 +2,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { planProject } from '../src/planner.mjs';
+import { runUrlAudit } from '../src/urlRunner.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -430,5 +433,184 @@ describe('bin/front-test.mjs', () => {
       assert.equal(failRes.status, 1, 'Expected check to fail on test.skip');
       assert.match(failRes.stderr, /\[test\.skip\]/);
     });
+  });
+
+  it('prints run, plan, and ui commands in --help', () => {
+    const res = runCli(['--help']);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /run <url-or-dir>/);
+    assert.match(res.stdout, /plan \[targetDir\]/);
+    assert.match(res.stdout, /ui \[targetDir\]/);
+  });
+
+  it('plan and run <dir> generate plan & spec files on a local project', () => {
+    withTempDir((dir) => {
+      writeTestFile(
+        dir,
+        'package.json',
+        JSON.stringify({
+          name: 'demo-cli-app',
+          dependencies: { react: '^19.0.0' },
+          devDependencies: { vite: '^6.0.0' },
+        }),
+      );
+      writeTestFile(
+        dir,
+        'src/App.tsx',
+        '<Route path="/home" /><form><button data-testid="go-btn">Go</button></form>\n',
+      );
+
+      const planRes = runCli(['plan', dir]);
+      assert.equal(planRes.status, 0, planRes.stderr);
+      assert.match(planRes.stdout, /Vite \+ React/);
+      assert.ok(fs.existsSync(path.join(dir, 'front-test-output', 'front-test.plan.md')));
+      assert.ok(fs.existsSync(path.join(dir, 'front-test-output', 'front-test.generated.spec.ts')));
+
+      const runRes = runCli(['run', dir]);
+      assert.equal(runRes.status, 0, runRes.stderr);
+      assert.match(runRes.stdout, /Project Run Summary/);
+    });
+  });
+});
+
+describe('src/planner.mjs (planProject)', () => {
+  it('detects Vite + React framework, routes, forms, testIds, aria-labels, and APIs and writes plan + spec', () => {
+    withTempDir((dir) => {
+      writeTestFile(
+        dir,
+        'package.json',
+        JSON.stringify({
+          name: 'sample-vite-react',
+          scripts: { dev: 'vite', 'test:unit': 'vitest run' },
+          dependencies: { react: '^19.0.0', 'react-router-dom': '^7.0.0' },
+          devDependencies: { vite: '^6.0.0', vitest: '^3.0.0' },
+        }),
+      );
+      writeTestFile(dir, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n');
+      writeTestFile(
+        dir,
+        'src/App.tsx',
+        [
+          'export function App() {',
+          '  return (',
+          '    <Routes>',
+          '      <Route path="/" element={<Home />} />',
+          '      <Route path="/login" element={<Login />} />',
+          '      <Route path="/dashboard" element={<Dashboard />} />',
+          '    </Routes>',
+          '  );',
+          '}',
+        ].join('\n'),
+      );
+      writeTestFile(
+        dir,
+        'src/LoginForm.tsx',
+        [
+          'export function LoginForm() {',
+          '  async function onSubmit() {',
+          '    await fetch("/api/auth/login", { method: "POST" });',
+          '  }',
+          '  return (',
+          '    <form onSubmit={onSubmit}>',
+          '      <button type="submit" data-testid="login-submit" aria-label="Sign in">Sign in</button>',
+          '    </form>',
+          '  );',
+          '}',
+        ].join('\n'),
+      );
+
+      const plan = planProject(dir, { write: true });
+      assert.equal(plan.framework, 'Vite + React');
+      assert.equal(plan.packageManager, 'pnpm');
+      assert.equal(plan.scripts.dev, 'dev');
+      assert.equal(plan.scripts.test, 'test:unit');
+      assert.ok(plan.routes.includes('/'));
+      assert.ok(plan.routes.includes('/login'));
+      assert.ok(plan.routes.includes('/dashboard'));
+      assert.equal(plan.interactiveElements.forms, 1);
+      assert.equal(plan.interactiveElements.buttons, 1);
+      assert.ok(plan.interactiveElements.testIds.includes('login-submit'));
+      assert.ok(plan.interactiveElements.ariaLabels.includes('Sign in'));
+      assert.ok(plan.apiEndpoints.includes('/api/auth/login'));
+
+      assert.ok(plan.files.planPath && fs.existsSync(plan.files.planPath));
+      assert.ok(plan.files.specPath && fs.existsSync(plan.files.specPath));
+
+      const md = fs.readFileSync(plan.files.planPath, 'utf8');
+      assert.match(md, /Vite \+ React/);
+      assert.match(md, /\/login/);
+      assert.match(md, /login-submit/);
+      assert.match(md, /\/api\/auth\/login/);
+
+      const spec = fs.readFileSync(plan.files.specPath, 'utf8');
+      assert.match(spec, /@playwright\/test/);
+      assert.match(spec, /"\/login"/);
+      assert.match(spec, /scrollWidth/);
+    });
+  });
+});
+
+describe('src/urlRunner.mjs (runUrlAudit)', () => {
+  it('rejects non-http(s) URLs', async () => {
+    await assert.rejects(
+      () => runUrlAudit('ftp://example.com'),
+      /Only http:\/\/ and https:\/\/ are allowed/,
+    );
+  });
+
+  it('passes on a healthy local HTTP page and accurately fails on a page with console.error and horizontal overflow', async () => {
+    const server = http.createServer((req, res) => {
+      if (req.url === '/ok') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(
+          '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Healthy</title></head><body><main><h1>All Good</h1><p>Clean responsive page.</p></main></body></html>',
+        );
+        return;
+      }
+      if (req.url === '/broken') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(
+          '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Broken</title></head><body><div style="width:2000px;height:40px;">Overflowing Element</div><script>console.error("Intentional test console error");</script></body></html>',
+        );
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Not Found');
+    });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'front-test-url-audit-'));
+    try {
+      const okOut = path.join(tmpOut, 'ok-run');
+      const okResult = await runUrlAudit(`${baseUrl}/ok`, { outDir: okOut, maxPages: 1 });
+      assert.equal(okResult.ok, true, `Expected /ok to pass, got: ${JSON.stringify(okResult.pages)}`);
+      assert.equal(okResult.summary.passedPages, 1);
+      assert.equal(okResult.summary.failedPages, 0);
+      assert.equal(okResult.summary.totalConsoleErrors, 0);
+      assert.equal(okResult.summary.totalOverflowIssues, 0);
+      assert.ok(okResult.screenshots.desktop && fs.existsSync(okResult.screenshots.desktop));
+      assert.ok(okResult.screenshots.mobile && fs.existsSync(okResult.screenshots.mobile));
+      assert.ok(fs.existsSync(okResult.reportPath));
+
+      const brokenOut = path.join(tmpOut, 'broken-run');
+      const brokenResult = await runUrlAudit(`${baseUrl}/broken`, { outDir: brokenOut, maxPages: 1 });
+      assert.equal(brokenResult.ok, false, 'Expected /broken to fail');
+      assert.equal(brokenResult.summary.failedPages, 1);
+      assert.ok(
+        brokenResult.summary.totalConsoleErrors >= 1,
+        'Expected intentional console.error to be captured',
+      );
+      assert.ok(
+        brokenResult.summary.totalOverflowIssues >= 1,
+        'Expected 2000px horizontal overflow to be captured',
+      );
+    } finally {
+      fs.rmSync(tmpOut, { recursive: true, force: true });
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

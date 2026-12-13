@@ -1,10 +1,15 @@
 import fs from "node:fs";
-import type http from "node:http";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_REPO_ROOT, startDashboardServer } from "../server.js";
-import type { OverviewResponse, SignoffResponse } from "../types.js";
+import type {
+  OverviewResponse,
+  PlanProjectResponse,
+  SignoffResponse,
+  UrlAuditResponse,
+} from "../types.js";
 
 describe("@front-test/dashboard HTTP server", () => {
   let server: http.Server;
@@ -215,4 +220,128 @@ describe("@front-test/dashboard HTTP server", () => {
     expect(written).toContain("- [ ] E2E 錄影已檢視");
     expect(written).toContain("桌面與手機截圖皆已確認，無版面跑版。");
   });
+
+  it("POST /api/plan scans a project directory and writes front-test.plan.md & front-test.generated.spec.ts", async () => {
+    const tmpProject = createTempProject();
+    fs.writeFileSync(
+      path.join(tmpProject, "package.json"),
+      JSON.stringify({
+        name: "sample-vite-react",
+        dependencies: { react: "^18.0.0" },
+        devDependencies: { vite: "^6.0.0" },
+      }),
+      "utf8",
+    );
+    fs.mkdirSync(path.join(tmpProject, "src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpProject, "src", "App.tsx"),
+      `
+      export function App() {
+        const load = () => fetch("/api/items");
+        return (
+          <div>
+            <Route path="/dashboard" />
+            <form onSubmit={load}>
+              <button data-testid="submit-btn" aria-label="Submit">Save</button>
+            </form>
+          </div>
+        );
+      }
+      `,
+      "utf8",
+    );
+
+    const res = await fetch(`${baseUrl}/api/plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectDir: tmpProject }),
+    });
+    expect(res.status).toBe(200);
+
+    const data = (await res.json()) as PlanProjectResponse;
+    expect(data.ok).toBe(true);
+    expect(data.framework).toContain("React");
+    expect(data.routes).toContain("/dashboard");
+    expect(data.routeCount).toBeGreaterThanOrEqual(1);
+    expect(data.formsCount).toBeGreaterThanOrEqual(1);
+    expect(data.buttonsCount).toBeGreaterThanOrEqual(1);
+    expect(data.testIds).toContain("submit-btn");
+    expect(data.apiEndpoints).toContain("/api/items");
+    expect(data.apiCount).toBeGreaterThanOrEqual(1);
+    expect(data.planMarkdown).toContain("/dashboard");
+    expect(data.generatedSpec).toContain("test.describe");
+    expect(data.planFilePath).not.toBeNull();
+    expect(data.specFilePath).not.toBeNull();
+    expect(fs.existsSync(data.planFilePath!)).toBe(true);
+    expect(fs.existsSync(data.specFilePath!)).toBe(true);
+
+    // Invalid projectDir returns 400
+    const badRes = await fetch(`${baseUrl}/api/plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectDir: "/non-existent-front-test-dir" }),
+    });
+    expect(badRes.status).toBe(400);
+  });
+
+  it("POST /api/audit-url rejects invalid URLs with 400 and audits a live local HTTP page with screenshots", async () => {
+    const invalidUrls = [
+      "",
+      "not-a-url",
+      "ftp://example.com",
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+    ];
+
+    for (const badUrl of invalidUrls) {
+      const res = await fetch(`${baseUrl}/api/audit-url`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: badUrl }),
+      });
+      expect(res.status).toBe(400);
+    }
+
+    // Spin up a minimal clean local HTTP server to test real URL audit + /api/media streaming
+    const targetServer = http.createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(
+        "<!doctype html><html lang=\"en\"><head><title>Audit Target</title></head><body><main><h1>Hello Front Test</h1></main></body></html>",
+      );
+    });
+    await new Promise<void>((resolve) => targetServer.listen(0, "127.0.0.1", resolve));
+    const addr = targetServer.address();
+    const targetPort = typeof addr === "object" && addr ? addr.port : 0;
+    const tmpProject = createTempProject();
+
+    try {
+      const res = await fetch(`${baseUrl}/api/audit-url`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: `http://127.0.0.1:${targetPort}/`,
+          maxPages: 1,
+          projectDir: tmpProject,
+        }),
+      });
+      expect(res.status).toBe(200);
+
+      const data = (await res.json()) as UrlAuditResponse;
+      expect(data.ok).toBe(true);
+      expect(data.summary.totalPages).toBe(1);
+      expect(data.summary.passedPages).toBe(1);
+      expect(data.summary.pageErrors).toBe(0);
+      expect(data.summary.consoleErrors).toBe(0);
+      expect(data.screenshots.length).toBeGreaterThanOrEqual(2);
+
+      // Verify returned screenshot URL streams valid PNG via /api/media
+      const desktopShot = data.screenshots.find((s) => s.viewport === "desktop");
+      expect(desktopShot).toBeDefined();
+      const imgRes = await fetch(`${baseUrl}${desktopShot!.url}`);
+      expect(imgRes.status).toBe(200);
+      expect(imgRes.headers.get("content-type")).toBe("image/png");
+    } finally {
+      await new Promise<void>((resolve) => targetServer.close(() => resolve()));
+    }
+  }, 30000);
 });

@@ -5,7 +5,7 @@
 1. **唯一真相來源（測試與品質防線規範）**：[docs/TESTING_SPEC.md](docs/TESTING_SPEC.md)
 2. **工具用戶手冊**：[docs/USER_MANUAL.md](docs/USER_MANUAL.md)
 3. **專案操作技能規範**：[.agents/skills/front-test-engineering/SKILL.md](.agents/skills/front-test-engineering/SKILL.md)
-4. **開工驗收單範本**：[docs/ACCEPTANCE_TEMPLATE.md](docs/ACCEPTANCE_TEMPLATE.md)
+4. **（選用）開工驗收單範本**：[docs/ACCEPTANCE_TEMPLATE.md](docs/ACCEPTANCE_TEMPLATE.md)
 
 ---
 
@@ -20,14 +20,17 @@
 
 ```bash
 # 統一工具 CLI
+pnpm front-test run <url | dir>    # 一鍵自動測試執行中網站或本機前端專案
+pnpm front-test plan [targetDir]   # 0 Token 靜態掃描並自動產出計畫與 Playwright 測試碼
+pnpm front-test ui [targetDir]     # 啟動可視化零指令介面（http://127.0.0.1:4180）
 pnpm front-test init <targetDir>   # 一鍵接入任意外部前端專案
-pnpm front-test check [targetDir]  # 執行全倉防作弊掃描
+pnpm front-test check [targetDir]  # 執行全倉防作弊與個人路徑洩漏掃描
 pnpm front-test report [targetDir] # 產出結構化 Markdown 批次驗收報告
-pnpm front-test dashboard [dir]    # 啟動可視化中控台（http://127.0.0.1:4180）
+pnpm front-test dashboard [dir]    # 啟動可視化中控台（同 ui，http://127.0.0.1:4180）
 
 # 工具倉自我驗證與品質門禁
 pnpm verify                        # 一鍵全量驗證（integrity + typecheck + lint + build + 全套測試）
-pnpm check:integrity               # 防作弊檢查（阻擋 skip / only / fixme / todo / 空測試 / 永真斷言）
+pnpm check:integrity               # 防作弊與個人路徑洩漏檢查（阻擋 skip / only / fixme / todo / 空測試 / 永真斷言 / 硬編碼個人路徑）
 pnpm test:scripts                  # CLI 與守門腳本自我回歸測試
 pnpm typecheck                     # 全 workspace TypeScript 型別檢查
 pnpm lint                          # ESLint 靜態檢查
@@ -42,6 +45,6 @@ pnpm test:e2e                      # Playwright 核心 E2E（雙 viewport 截圖
 ## 不可違反之硬規則
 
 - **開發期預設 0 次開啟瀏覽器**：僅在確定性測試與日誌無法定位時，於乾淨子 session 透過 `pnpm front-test diagnose -- --session <id> -- <args>`（或 `pnpm diagnose:browser`，上限 ≤10 步、≤2 次快照；超限立即停止並標記 `未驗證`，嚴禁自動重試）診斷。
-- **嚴禁弱化測試**：禁止新增 `test.skip` / `it.skip` / `describe.skip` / `.only` / `test.fixme` / `test.todo`、空測試體、永真斷言或 `eslint-disable` / `@ts-ignore` 繞過；禁止使用 `git commit --no-verify`。
+- **嚴禁弱化測試與個人路徑洩漏**：禁止新增 `test.skip` / `it.skip` / `describe.skip` / `.only` / `test.fixme` / `test.todo`、空測試體、永真斷言或 `eslint-disable` / `@ts-ignore` 繞過；禁止在追蹤檔案中寫死本機個人路徑（如 `/Users/<username>/`、`/home/<username>/`、`C:\Users\<username>\`）；禁止使用 `git commit --no-verify`。
 - **嚴禁 mock RLS**：凡涉及多租戶資料庫權限驗證，必須透過 `pnpm test:db` 連真實 PostgreSQL 非 superuser 角色 `app_user` 執行。
-- **批次節奏**：每批 2～4 個功能，先產出並獲人類核准 `acceptance.md` 後再實作，交付時附上結構化報告與必簽清單預檢。
+- **預設全自動執行（人工核對與簽核為選用 Optional）**：無需等待人工開工核對即可直接執行自動規劃、實作與全量確定性驗證；人類僅在想查看結果時透過 `front-test ui` 檢視或選用批次簽核。

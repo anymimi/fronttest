@@ -9,6 +9,7 @@ build/
 
 # Test & coverage outputs
 coverage/
+front-test-output/
 playwright-report/
 test-results/
 storybook-static/

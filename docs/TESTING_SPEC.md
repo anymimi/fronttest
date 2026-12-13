@@ -12,7 +12,7 @@ Front Test 採用**確定性 0 Token 測試為主、瀏覽器探索為最後手�
 2. **真實資料庫與權限層（`pnpm test:db`）**：透過 Docker Compose 或隔離臨時 PostgreSQL 啟動真實資料庫與 Flyway，驗證非 superuser 角色的 RLS（Row-Level Security）、權限矩陣與配額防線。
 3. **元件與互動無障礙層（`pnpm test:ui`）**：透過 Storybook 9（`@storybook/addon-vitest` + `@storybook/addon-a11y`）在真實瀏覽器中 0 Token 執行元件四態、無障礙檢查與互動 `play` 測試。
 4. **核心端對端防線（`pnpm test:e2e`）**：以 Playwright Test 針對每批 3～5 條抗脆核心路徑執行全棧驗證，內建錯誤硬失敗守門（`pageerror` / `console.error` / HTTP `>= 500` / `requestfailed`）與頁面級 A11y 檢查，產出原生 HTML Report、流程錄影與雙 viewport 截圖。
-5. **防作弊硬閘門（`pnpm check:integrity` / `pnpm front-test check`）**：強制阻擋新增跳過／聚焦測試標記、空測試體、永真斷言與 Lint／TS 忽略繞過，並對同一次變更同時異動實作與測試檔／`play` 斷言輸出標紅審查清單。
+5. **防作弊與個人路徑洩漏硬閘門（`pnpm check:integrity` / `pnpm front-test check`）**：強制阻擋新增跳過／聚焦測試標記、空測試體、永真斷言、Lint／TS 忽略繞過，以及任何追蹤檔案中硬編碼本機個人路徑（`/Users/<username>/`、`/home/<username>/`、`C:\Users\<username>\`），並對同一次變更同時異動實作與測試檔／`play` 斷言輸出標紅審查清單。
 
 ---
 
@@ -24,7 +24,7 @@ Front Test 採用**確定性 0 Token 測試為主、瀏覽器探索為最後手�
 .
 ├── AGENTS.md                        # 跨工具 AI coding agent 統一入口（Antigravity／Claude Code／Codex）
 ├── bin/
-│   └── front-test.mjs               # 統一 CLI（init / check / diagnose / report / dashboard）
+│   └── front-test.mjs               # 統一 CLI（run / plan / ui / dashboard / init / check / diagnose / report）
 ├── templates/                       # 供 front-test init 複製到外部專案的零耦合標準範本
 │   ├── e2e-fixtures.ts              # 通用 Playwright 錯誤硬失敗＋A11y 守門範本
 │   ├── pre-commit                   # 通用 .githooks/pre-commit 範本
@@ -123,8 +123,10 @@ Front Test 採用**確定性 0 Token 測試為主、瀏覽器探索為最後手�
 
 | 指令 | 涵蓋範圍 | 執行環境 | 失敗處置 |
 |---|---|---|---|
-| `pnpm front-test init <dir>` | 將防作弊、診斷限額、pre-commit、E2E 守門與驗收單範本安裝到任意外部專案 | 純 Node.js | 立即回報錯誤 |
-| `pnpm front-test check [dir]` / `pnpm check:integrity` | 偵測新增 `skip`/`only`/`fixme`/`todo`、空測試體、永真斷言與 Lint/TS 忽略繞過；標紅同次實作＋測試異動 | 純 Node.js | 立即阻擋提交／合併 |
+| `pnpm front-test run <url \| dir>` | 對任意執行中的網站或本機前端專案執行全自動健檢與測試 | Node.js + Playwright | 立即回報錯誤 |
+| `pnpm front-test plan [dir]` | 0 Token 靜態掃描專案並自動產出 `front-test.plan.md` 與 `front-test.generated.spec.ts` | 純 Node.js | 立即回報錯誤 |
+| `pnpm front-test init <dir>` | 將防作弊、個人路徑守門、診斷限額、pre-commit、E2E 守門與選用驗收單範本安裝到任意外部專案 | 純 Node.js | 立即回報錯誤 |
+| `pnpm front-test check [dir]` / `pnpm check:integrity` | 偵測新增 `skip`/`only`/`fixme`/`todo`、空測試體、永真斷言、Lint/TS 忽略繞過與硬編碼本機個人路徑；標紅同次實作＋測試異動 | 純 Node.js | 立即阻擋提交／合併 |
 | `pnpm test:scripts` | CLI（`bin/front-test.mjs`）與 `scripts/*.mjs` 防作弊／診斷／報告腳本自我回歸測試 | 純 Node.js | 立即阻擋合併 |
 | `pnpm test:unit` | TypeScript 型別檢查、ESLint、Vitest（中控台與內建靶場各套件單元與 HTTP 契約測試） | 純 Node.js | 立即阻擋合併 |
 | `pnpm test:db` | 真實 PostgreSQL 16 + Flyway → RLS 防假綠燈、fail-closed、連線池切租戶零殘留、CASL／RLS 對照與配額上限 | Docker Compose 或隔離本機 PG | 立即阻擋合併 |
@@ -134,20 +136,22 @@ Front Test 採用**確定性 0 Token 測試為主、瀏覽器探索為最後手�
 
 ---
 
-## 7. 每批 2～4 個功能的工作流
+## 7. 全自動工作流（人工核對與批次簽核為選用）
+
+Front Test **預設全自動執行**，不強制要求人工開工核對或人工批次簽核；人類僅在想查看結果或合規留存時介入：
 
 | 階段 | 負責方 | 具體動作 | 節奏與約束 |
 |---|---|---|---|
-| **1. 開工** | AI 起草 → **人核准** | 依 `docs/ACCEPTANCE_TEMPLATE.md` 產出本批 `acceptance.md`，明定功能條件、權限／資料隔離異動、不可逆操作、配額邊界與關鍵 `data-testid`／ARIA 約定 | 人審 5～10 分鐘（不可省略） |
+| **1. 自動規劃（預設跳過人工開工）** | AI／工具全自動（人工核對**選用 Optional**） | 透過 `front-test plan ./your-app` 0 Token 自動偵測路由、表單與 API 並產出 `front-test.plan.md` 與 `front-test.generated.spec.ts`。僅在團隊有合規或高風險需求時，才選用 `docs/ACCEPTANCE_TEMPLATE.md` 請人工開工核對 | 預設人 0 分鐘（全自動直接開工） |
 | **2. 開發期** | AI 自主迴圈 | 邏輯與權限採「介面可見、實作不可見」；僅跑確定性測試作為背壓。預設 0 次開啟瀏覽器；僅在真卡關時於乾淨子 session 執行 `pnpm front-test diagnose`（≤10 步、≤2 次快照，超限標「未驗證」） | 人 0 分鐘；內循環 0 Token |
-| **3. 批次打包** | CI 全自動 | 依序執行防作弊檢查、`typecheck`、`lint`、`build` 與全套 0 Token 測試，產出 Playwright HTML Report（含短片與雙 viewport 截圖）。任何測試失敗或核心條件標記「未驗證」均阻擋合併 | 人 0 分鐘；全 0 Token |
-| **4. 批次確認** | **人看與簽** | 開啟 `pnpm front-test dashboard [專案路徑]`，依序檢視並簽核：① `acceptance.md` 結果與「未驗證」清單；② 雙 viewport 截圖與 E2E 錄影；③ CI 標紅的測試檔變動摘要；④ 8 項必簽清單（第 8 節） | 人審 15～30 分鐘 |
+| **3. 批次打包與門禁** | CI 全自動 | 依序執行防作弊與個人路徑檢查、`typecheck`、`lint`、`build` 與全套 0 Token 測試，產出 Playwright HTML Report（含短片與雙 viewport 截圖）。任何測試失敗、個人路徑洩漏或核心條件標記「未驗證」均阻擋合併 | 人 0 分鐘；全 0 Token |
+| **4. 檢視與簽核（選用 Optional）** | 人類按需查看 | 人類只在想看結果時開啟 `pnpm front-test ui [專案路徑]`，檢視雙 viewport 截圖、E2E 錄影、CI 標紅測試異動，或按需勾選第 8 節清單匯出簽核報告 | 選用（可完全跳過） |
 
 ---
 
-## 8. 必簽清單（批次確認強制檢查）
+## 8. 高風險檢查清單（選用 Optional，供高風險變更或合規留存參考）
 
-每批合併前，審查人必須逐項確認以下高風險變動（未涉及之項目於簽核備註註記 N/A）：
+本清單預設由自動化測試與 CI 守門把關；當團隊執行高風險變更或需要人工批次簽核時，可選用逐項確認（未涉及之項目註記 N/A）：
 
 - [ ] **資料庫 Migration**：所有 SQL migration 變更無破壞性資料遺失且可重複套用。
 - [ ] **RLS / 權限規則**：多租戶表維持 `ENABLE` + `FORCE ROW LEVEL SECURITY`、非 superuser 隔離與 fail-closed。

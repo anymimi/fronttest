@@ -26,6 +26,7 @@
     "diagnose:browser": "node scripts/playwright-diagnose.mjs",
     "report:acceptance": "node scripts/generate-acceptance-report.mjs",
     "dashboard": "pnpm --filter @front-test/dashboard start",
+    "ui": "node bin/front-test.mjs ui",
     "front-test": "node bin/front-test.mjs",
     "verify": "node scripts/check-test-integrity.mjs --all && pnpm typecheck && pnpm lint && pnpm build && pnpm test:unit && pnpm test:scripts && pnpm test:db && pnpm test:ui && pnpm test:e2e"
   },

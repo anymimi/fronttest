@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import {
   ALLOWED_SCRIPTS,
@@ -18,9 +18,13 @@ import {
   type IntegrityStatus,
   type MediaArtifact,
   type OverviewResponse,
+  type PlanProjectResponse,
   type RunEvent,
   type RunStartResponse,
   type SignoffResponse,
+  type UrlAuditPageResult,
+  type UrlAuditResponse,
+  type UrlAuditScreenshot,
 } from "./types.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -96,6 +100,83 @@ const signoffRequestSchema = z.object({
   notes: z.string().max(10000).default(""),
   projectDir: z.string().trim().min(1).optional(),
 });
+
+const planRequestSchema = z.object({
+  projectDir: z.string().trim().min(1).optional(),
+});
+
+const auditUrlRequestSchema = z.object({
+  url: z.string().trim().min(1),
+  maxPages: z.coerce.number().int().min(1).max(20).optional(),
+  projectDir: z.string().trim().min(1).optional(),
+});
+
+interface RawPlannerResult {
+  projectName: string;
+  projectDir: string;
+  outDir: string;
+  framework: string;
+  packageManager: string;
+  routes: string[];
+  interactiveElements: {
+    forms: number;
+    buttons: number;
+    testIds: string[];
+    ariaLabels: string[];
+  };
+  apiEndpoints: string[];
+  planMarkdown: string;
+  generatedSpec: string;
+  files: {
+    planPath: string | null;
+    specPath: string | null;
+  };
+}
+
+interface RawUrlAuditPage {
+  url: string;
+  status: number | null;
+  ok: boolean;
+  pageErrors: string[];
+  consoleErrors: string[];
+  serverErrors: string[];
+  requestFailed: string[];
+  brokenImages: string[];
+  overflow: {
+    desktop: { scrollWidth: number; clientWidth: number; hasOverflow: boolean };
+    mobile: { scrollWidth: number; clientWidth: number; hasOverflow: boolean };
+  };
+  a11yViolations: Array<{
+    id: string;
+    impact: string;
+    description: string;
+    nodesCount: number;
+  }>;
+}
+
+interface RawUrlAuditResult {
+  ok: boolean;
+  url: string;
+  durationMs: number;
+  summary: {
+    totalPages: number;
+    passedPages: number;
+    failedPages: number;
+    totalPageErrors: number;
+    totalConsoleErrors: number;
+    totalServerErrors: number;
+    totalRequestFailed: number;
+    totalBrokenImages: number;
+    totalA11yViolations: number;
+    a11yEnabled?: boolean;
+  };
+  pages: RawUrlAuditPage[];
+  screenshots: {
+    desktop: string | null;
+    mobile: string | null;
+  };
+  reportPath: string | null;
+}
 
 interface RunSession {
   runId: string;
@@ -189,6 +270,52 @@ function resolveValidatedProjectDir(
   }
 
   return { ok: true, dir: resolved };
+}
+
+function resolveExistingDirectory(
+  rawProjectDir: string | null | undefined,
+  defaultProjectDir: string,
+): { ok: true; dir: string } | { ok: false; error: string } {
+  const candidate =
+    rawProjectDir && rawProjectDir.trim().length > 0
+      ? rawProjectDir.trim()
+      : defaultProjectDir;
+  const resolved = path.resolve(candidate);
+
+  try {
+    const stat = fs.statSync(resolved);
+    if (!stat.isDirectory()) {
+      return {
+        ok: false,
+        error: `projectDir is not a directory: ${resolved}`,
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      error: `projectDir does not exist: ${resolved}`,
+    };
+  }
+
+  return { ok: true, dir: resolved };
+}
+
+function validateHttpUrl(
+  rawUrl: string,
+): { ok: true; url: string } | { ok: false; error: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return { ok: false, error: `Invalid URL: ${rawUrl}` };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return {
+      ok: false,
+      error: `Unsupported URL protocol "${parsed.protocol}". Only http:// and https:// are allowed.`,
+    };
+  }
+  return { ok: true, url: parsed.toString() };
 }
 
 function readProjectName(projectDir: string): string {
@@ -1288,6 +1415,232 @@ export function createDashboardServer(
         savedAt,
       };
       sendJson(res, 200, response);
+      return;
+    }
+
+    // POST /api/plan
+    if (method === "POST" && pathname === "/api/plan") {
+      let body: unknown;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        if (err instanceof Error && err.message === "PAYLOAD_TOO_LARGE") {
+          sendJson(res, 413, { error: "Payload too large" });
+          return;
+        }
+        sendJson(res, 400, { error: "Invalid JSON body" });
+        return;
+      }
+
+      const parsed = planRequestSchema.safeParse(body);
+      if (!parsed.success) {
+        sendJson(res, 400, {
+          error: "Invalid plan request",
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const validated = resolveExistingDirectory(
+        parsed.data.projectDir,
+        defaultProjectDir,
+      );
+      if (!validated.ok) {
+        sendJson(res, 400, { error: validated.error });
+        return;
+      }
+
+      try {
+        const plannerPath = path.join(DEFAULT_REPO_ROOT, "src", "planner.mjs");
+        const plannerMod = (await import(pathToFileURL(plannerPath).href)) as {
+          planProject: (
+            targetDir: string,
+            options?: { write?: boolean; outDir?: string },
+          ) => RawPlannerResult;
+        };
+
+        const raw = plannerMod.planProject(validated.dir, { write: true });
+        const formsCount = raw.interactiveElements.forms;
+        const buttonsCount = raw.interactiveElements.buttons;
+        const testIds = raw.interactiveElements.testIds;
+        const ariaLabels = raw.interactiveElements.ariaLabels;
+
+        const response: PlanProjectResponse = {
+          ok: true,
+          projectDir: raw.projectDir,
+          projectName: raw.projectName,
+          framework: raw.framework,
+          packageManager: raw.packageManager,
+          routes: raw.routes,
+          routeCount: raw.routes.length,
+          formsCount,
+          buttonsCount,
+          testIds,
+          ariaLabels,
+          interactiveCount:
+            formsCount + buttonsCount + testIds.length + ariaLabels.length,
+          apiEndpoints: raw.apiEndpoints,
+          apiCount: raw.apiEndpoints.length,
+          outDir: raw.outDir,
+          planFilePath: raw.files.planPath,
+          specFilePath: raw.files.specPath,
+          planMarkdown: raw.planMarkdown,
+          generatedSpec: raw.generatedSpec,
+        };
+        sendJson(res, 200, response);
+      } catch (err) {
+        sendJson(res, 500, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    // POST /api/audit-url
+    if (method === "POST" && pathname === "/api/audit-url") {
+      let body: unknown;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        if (err instanceof Error && err.message === "PAYLOAD_TOO_LARGE") {
+          sendJson(res, 413, { error: "Payload too large" });
+          return;
+        }
+        sendJson(res, 400, { error: "Invalid JSON body" });
+        return;
+      }
+
+      const parsed = auditUrlRequestSchema.safeParse(body);
+      if (!parsed.success) {
+        sendJson(res, 400, {
+          error: "Invalid audit-url request",
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const urlCheck = validateHttpUrl(parsed.data.url);
+      if (!urlCheck.ok) {
+        sendJson(res, 400, { error: urlCheck.error });
+        return;
+      }
+
+      const validatedDir = resolveValidatedProjectDir(
+        parsed.data.projectDir,
+        defaultProjectDir,
+      );
+      if (!validatedDir.ok) {
+        sendJson(res, 400, { error: validatedDir.error });
+        return;
+      }
+
+      try {
+        const urlRunnerPath = path.join(
+          DEFAULT_REPO_ROOT,
+          "src",
+          "urlRunner.mjs",
+        );
+        const urlRunnerMod = (await import(
+          pathToFileURL(urlRunnerPath).href
+        )) as {
+          runUrlAudit: (
+            targetUrl: string,
+            options?: { maxPages?: number; outDir?: string },
+          ) => Promise<RawUrlAuditResult>;
+        };
+
+        const outDir = path.join(
+          validatedDir.dir,
+          "test-results",
+          "url-audit",
+        );
+        const raw = await urlRunnerMod.runUrlAudit(urlCheck.url, {
+          maxPages: parsed.data.maxPages ?? 3,
+          outDir,
+        });
+
+        const cacheBust = Date.now();
+        const screenshots: UrlAuditScreenshot[] = [];
+        const addShot = (
+          absPath: string | null,
+          viewport: "desktop" | "mobile",
+          label: string,
+        ): void => {
+          if (!absPath || !fs.existsSync(absPath)) return;
+          const relativePath = path
+            .relative(validatedDir.dir, absPath)
+            .split(path.sep)
+            .join("/");
+          screenshots.push({
+            label,
+            viewport,
+            relativePath,
+            url: `/api/media?projectDir=${encodeURIComponent(validatedDir.dir)}&file=${encodeURIComponent(relativePath)}&t=${cacheBust}`,
+          });
+        };
+
+        addShot(raw.screenshots.desktop, "desktop", "首頁桌機截圖 (1280×800)");
+        addShot(raw.screenshots.mobile, "mobile", "首頁手機截圖 (390×844)");
+
+        const a11yChecked = Boolean(raw.summary.a11yEnabled);
+        const pages: UrlAuditPageResult[] = raw.pages.map((p) => ({
+          url: p.url,
+          status: p.status,
+          ok: p.ok,
+          pageErrors: p.pageErrors,
+          consoleErrors: p.consoleErrors,
+          serverErrors: p.serverErrors,
+          requestFailures: p.requestFailed,
+          brokenImages: p.brokenImages,
+          desktopOverflowPx: Math.max(
+            0,
+            p.overflow.desktop.scrollWidth - p.overflow.desktop.clientWidth,
+          ),
+          mobileOverflowPx: Math.max(
+            0,
+            p.overflow.mobile.scrollWidth - p.overflow.mobile.clientWidth,
+          ),
+          desktopHasOverflow: p.overflow.desktop.hasOverflow,
+          mobileHasOverflow: p.overflow.mobile.hasOverflow,
+          a11yViolations: p.a11yViolations.map((v) => ({
+            id: v.id,
+            impact: v.impact,
+            description: v.description,
+            nodesCount: v.nodesCount,
+          })),
+          a11yChecked,
+        }));
+
+        const response: UrlAuditResponse = {
+          ok: raw.ok,
+          url: raw.url,
+          projectDir: validatedDir.dir,
+          durationMs: raw.durationMs,
+          summary: {
+            totalPages: raw.summary.totalPages,
+            passedPages: raw.summary.passedPages,
+            failedPages: raw.summary.failedPages,
+            pageErrors: raw.summary.totalPageErrors,
+            consoleErrors: raw.summary.totalConsoleErrors,
+            serverErrors: raw.summary.totalServerErrors,
+            requestFailures: raw.summary.totalRequestFailed,
+            brokenImages: raw.summary.totalBrokenImages,
+            desktopOverflowPages: pages.filter((p) => p.desktopHasOverflow)
+              .length,
+            mobileOverflowPages: pages.filter((p) => p.mobileHasOverflow)
+              .length,
+            a11yViolations: raw.summary.totalA11yViolations,
+          },
+          pages,
+          screenshots,
+          reportPath: raw.reportPath,
+        };
+        sendJson(res, 200, response);
+      } catch (err) {
+        sendJson(res, 500, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
       return;
     }
 

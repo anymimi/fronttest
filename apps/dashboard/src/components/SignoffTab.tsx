@@ -114,7 +114,25 @@ export function SignoffTab({ projectDir, docs, defaultChecklist }: SignoffTabPro
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
+    <div className="space-y-4">
+      <div
+        role="note"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs text-sky-100"
+      >
+        <div className="space-y-0.5">
+          <p className="font-semibold text-sky-200">
+            選用步驟（可跳過）：人工審核非必填
+          </p>
+          <p className="text-sky-100/80">
+            人工審核為選用步驟，無需人工即可完整執行自動化測試。僅在團隊需要留存正式發版簽核紀錄時使用此頁。
+          </p>
+        </div>
+        <span className="rounded-full border border-sky-400/40 bg-sky-500/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-sky-200">
+          Optional
+        </span>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-12">
       {/* Left: docs/batches/*.md Viewer */}
       <section
         aria-label="批次驗收文件"
@@ -179,7 +197,7 @@ export function SignoffTab({ projectDir, docs, defaultChecklist }: SignoffTabPro
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-slate-100">互動式必簽清單</h2>
+            <h2 className="text-base font-semibold text-slate-100">選用檢核清單（可跳過）</h2>
             <p className="mt-0.5 text-xs text-slate-400">
               批次目標：
               <span className="ml-1 font-mono text-sky-300">
@@ -332,6 +350,7 @@ export function SignoffTab({ projectDir, docs, defaultChecklist }: SignoffTabPro
           </div>
         )}
       </section>
+    </div>
     </div>
   );
 }

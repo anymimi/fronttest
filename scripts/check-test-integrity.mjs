@@ -11,6 +11,8 @@
  *      - empty test bodies (e.g. it("...", () => {}), test("...", async () => {}))
  *      - tautology assertions (e.g. expect(true).toBe(true), expect(false).toBe(false), expect(1).toBe(1))
  *      - lint/type suppressions: eslint-disable, @ts-ignore, @ts-nocheck
+ *    - Across all tracked code & documentation files (excluding ignored dirs), reject hardcoded
+ *      local personal paths (e.g. /Users/<username>/, /home/<username>/, C:\Users\<username>\).
  * 2. RED WARNING (exit 0):
  *    - Flag when the same commit/PR/change-set modifies both implementation files and test files or Storybook `play` assertions.
  *    - Flag newly added commented-out `// expect(` in test/story files for human review.
@@ -63,6 +65,37 @@ const IGNORED_FILES = new Set([
   'scripts/test-scripts.mjs',
 ]);
 
+const BINARY_EXTENSIONS = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.ico',
+  '.webm',
+  '.mp4',
+  '.mov',
+  '.pdf',
+  '.zip',
+  '.gz',
+  '.tar',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.eot',
+  '.otf',
+  '.sqlite',
+  '.db',
+]);
+
+const PERSONAL_PATH_PATTERNS = [
+  {
+    name: 'personal-path-leak',
+    regex:
+      /(?:(?<![A-Za-z0-9._-])\/Users\/[A-Za-z0-9._-]+(?:\/|(?=['"`\s,;:)\]}]|$))|(?<![A-Za-z0-9._-])\/home\/[A-Za-z0-9._-]+\/|[A-Za-z]:(?:\\|\\\\|\/)Users(?:\\|\\\\|\/)[A-Za-z0-9._-]+(?:\\|\\\\|\/))/,
+  },
+];
+
 const FORBIDDEN_PATTERNS = [
   { name: 'test.skip', regex: /\btest\.skip\b/ },
   { name: 'it.skip', regex: /\bit\.skip\b/ },
@@ -114,12 +147,31 @@ function normalizePath(filePath) {
   return filePath.replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
+function isInIgnoredDir(relPath) {
+  const norm = normalizePath(relPath);
+  const segments = norm.split('/');
+  return segments.some((seg) => IGNORED_DIRS.has(seg));
+}
+
+function isBinaryFile(relPath) {
+  const base = path.basename(relPath);
+  if (base === '.DS_Store') return true;
+  return BINARY_EXTENSIONS.has(path.extname(relPath).toLowerCase());
+}
+
+function isIgnoredForPersonalPath(relPath) {
+  const norm = normalizePath(relPath);
+  if (IGNORED_FILES.has(norm)) return true;
+  if (isInIgnoredDir(norm)) return true;
+  if (isBinaryFile(norm)) return true;
+  return false;
+}
+
 function isIgnoredFile(relPath) {
   const norm = normalizePath(relPath);
   if (IGNORED_FILES.has(norm)) return true;
   if (norm.startsWith('docs/') || norm.endsWith('.md')) return true;
-  const segments = norm.split('/');
-  return segments.some((seg) => IGNORED_DIRS.has(seg));
+  return isInIgnoredDir(norm);
 }
 
 function isCodeFile(relPath) {
@@ -245,9 +297,10 @@ function parseUnifiedDiff(diffText, addedLinesByFile, touchedPlayStories, change
 
 function collectFileLines(absPath, relPath, addedLinesByFile, touchedPlayStories, changedFiles) {
   const norm = normalizePath(relPath);
-  if (isIgnoredFile(norm)) return;
-  changedFiles.add(norm);
-  if (!isCodeFile(norm)) return;
+  if (isIgnoredForPersonalPath(norm)) return;
+  if (!isIgnoredFile(norm)) {
+    changedFiles.add(norm);
+  }
 
   let content;
   try {
@@ -255,12 +308,14 @@ function collectFileLines(absPath, relPath, addedLinesByFile, touchedPlayStories
   } catch {
     return;
   }
+  if (content.includes('\0')) return;
 
+  const isStory = isCodeFile(norm) && isStoryFile(norm);
   const lines = content.split('\n');
   const entries = [];
   for (let i = 0; i < lines.length; i += 1) {
     entries.push({ line: i + 1, text: lines[i] });
-    if (isStoryFile(norm) && STORY_PLAY_PATTERN.test(lines[i])) {
+    if (isStory && STORY_PLAY_PATTERN.test(lines[i])) {
       touchedPlayStories.add(norm);
     }
   }
@@ -275,10 +330,30 @@ function walkWorkspace(rootDir, currentDir, results) {
     const relPath = normalizePath(path.relative(rootDir, absPath));
     if (entry.isDirectory()) {
       walkWorkspace(rootDir, absPath, results);
-    } else if (entry.isFile() && !isIgnoredFile(relPath)) {
+    } else if (entry.isFile() && !isIgnoredForPersonalPath(relPath)) {
       results.push({ absPath, relPath });
     }
   }
+}
+
+function collectTrackedOrWorkspaceFiles(cwd, inGit) {
+  const files = [];
+  if (inGit) {
+    const listed = runGit(['ls-files', '--cached', '--others', '--exclude-standard'], cwd);
+    if (listed !== null) {
+      for (const rel of listed.split('\n').map((s) => s.trim()).filter(Boolean)) {
+        const norm = normalizePath(rel);
+        if (isIgnoredForPersonalPath(norm)) continue;
+        const absPath = path.join(cwd, norm);
+        if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+          files.push({ absPath, relPath: norm });
+        }
+      }
+      return files;
+    }
+  }
+  walkWorkspace(cwd, cwd, files);
+  return files;
 }
 
 function parseArgs(argv) {
@@ -320,8 +395,7 @@ function main() {
 
   if (opts.all || !inGit) {
     modeLabel = inGit ? 'full-scan' : 'non-git-workspace-scan';
-    const files = [];
-    walkWorkspace(cwd, cwd, files);
+    const files = collectTrackedOrWorkspaceFiles(cwd, inGit);
     for (const file of files) {
       collectFileLines(file.absPath, file.relPath, addedLinesByFile, touchedPlayStories, changedFiles);
     }
@@ -349,8 +423,7 @@ function main() {
       }
     } else {
       modeLabel = 'full-scan-fallback';
-      const files = [];
-      walkWorkspace(cwd, cwd, files);
+      const files = collectTrackedOrWorkspaceFiles(cwd, inGit);
       for (const file of files) {
         collectFileLines(file.absPath, file.relPath, addedLinesByFile, touchedPlayStories, changedFiles);
       }
@@ -383,10 +456,20 @@ function main() {
     }
   }
 
-  // 1. Check forbidden patterns & test-file warnings
+  // 1. Check forbidden patterns, personal path leaks & test-file warnings
   const violations = [];
   const commentedExpectWarnings = [];
   for (const [relPath, lines] of addedLinesByFile.entries()) {
+    if (!isIgnoredForPersonalPath(relPath)) {
+      for (const { line, text } of lines) {
+        for (const rule of PERSONAL_PATH_PATTERNS) {
+          if (rule.regex.test(text)) {
+            violations.push({ file: relPath, line, rule: rule.name, snippet: text.trim() });
+          }
+        }
+      }
+    }
+
     if (isIgnoredFile(relPath) || !isCodeFile(relPath)) continue;
     const isTestFile = isTestOrStoryFile(relPath);
     for (let idx = 0; idx < lines.length; idx += 1) {
@@ -541,24 +624,24 @@ function main() {
 
   if (violations.length > 0) {
     console.error(
-      `${BOLD_RED}[FAIL] 偵測到禁止新增的測試弱化／防作弊違規項目，共 ${violations.length} 處：${RESET}`
+      `${BOLD_RED}[FAIL] 偵測到禁止新增的測試弱化／防作弊／個人路徑洩漏違規項目，共 ${violations.length} 處：${RESET}`
     );
     for (const v of violations) {
       console.error(`  ${RED}- ${v.file}:${v.line} [${v.rule}] ${v.snippet}${RESET}`);
       if (process.env.GITHUB_ACTIONS === 'true') {
         console.log(
-          `::error file=${v.file},line=${v.line}::Forbidden test anti-pattern "${v.rule}" detected: ${v.snippet}`
+          `::error file=${v.file},line=${v.line}::Forbidden integrity violation "${v.rule}" detected: ${v.snippet}`
         );
       }
     }
     console.error(
-      `${RED}請移除所有禁止的測試弱化標記、空測試體、永真斷言與 lint/TS 抑制註解後重新執行檢查。${RESET}`
+      `${RED}請移除所有禁止的測試弱化標記、空測試體、永真斷言、lint/TS 抑制註解與硬編碼本機個人路徑後重新執行檢查。${RESET}`
     );
     process.exit(1);
   }
 
   console.log(
-    `${GREEN}[PASS] check-test-integrity (${modeLabel}): 未發現新增測試弱化／防作弊違規項目。${RESET}`
+    `${GREEN}[PASS] check-test-integrity (${modeLabel}): 未發現測試弱化／防作弊／個人路徑洩漏違規項目。${RESET}`
   );
   process.exit(0);
 }

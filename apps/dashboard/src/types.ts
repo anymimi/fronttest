@@ -159,3 +159,81 @@ export interface SignoffResponse {
   markdown: string;
   savedAt: string;
 }
+
+export interface PlanProjectResponse {
+  ok: true;
+  projectDir: string;
+  projectName: string;
+  framework: string;
+  packageManager: string;
+  routes: string[];
+  routeCount: number;
+  formsCount: number;
+  buttonsCount: number;
+  testIds: string[];
+  ariaLabels: string[];
+  interactiveCount: number;
+  apiEndpoints: string[];
+  apiCount: number;
+  outDir: string;
+  planFilePath: string | null;
+  specFilePath: string | null;
+  planMarkdown: string;
+  generatedSpec: string;
+}
+
+export interface UrlAuditA11yViolation {
+  id: string;
+  impact: string;
+  description: string;
+  nodesCount: number;
+}
+
+export interface UrlAuditPageResult {
+  url: string;
+  status: number | null;
+  ok: boolean;
+  pageErrors: string[];
+  consoleErrors: string[];
+  serverErrors: string[];
+  requestFailures: string[];
+  brokenImages: string[];
+  desktopOverflowPx: number;
+  mobileOverflowPx: number;
+  desktopHasOverflow: boolean;
+  mobileHasOverflow: boolean;
+  a11yViolations: UrlAuditA11yViolation[];
+  a11yChecked: boolean;
+}
+
+export interface UrlAuditScreenshot {
+  label: string;
+  viewport: "desktop" | "mobile" | "other";
+  relativePath: string;
+  url: string;
+}
+
+export interface UrlAuditSummary {
+  totalPages: number;
+  passedPages: number;
+  failedPages: number;
+  pageErrors: number;
+  consoleErrors: number;
+  serverErrors: number;
+  requestFailures: number;
+  brokenImages: number;
+  desktopOverflowPages: number;
+  mobileOverflowPages: number;
+  a11yViolations: number;
+}
+
+export interface UrlAuditResponse {
+  ok: boolean;
+  url: string;
+  projectDir: string;
+  durationMs: number;
+  summary: UrlAuditSummary;
+  pages: UrlAuditPageResult[];
+  screenshots: UrlAuditScreenshot[];
+  reportPath: string | null;
+}

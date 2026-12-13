@@ -5,7 +5,7 @@ description: Front Test 通用 0 Token 前端測試與可視化驗收工具開�
 
 # Front Test 專案開發與驗證技能規範
 
-開始修改本專案任何檔案前，先閱讀 [docs/TESTING_SPEC.md](../../../docs/TESTING_SPEC.md) 與本批 `acceptance.md`，並同時遵守全域 `browser-last-testing` 紀律（預設 0 次開瀏覽器、介面可見實作不可見、禁止 `skip`/`only`/`fixme`/`todo`、卡關診斷 ≤10 步／≤2 快照且超限標 `未驗證`）。
+開始修改本專案任何檔案前，先閱讀 [docs/TESTING_SPEC.md](../../../docs/TESTING_SPEC.md)（若本次任務另有指定 `acceptance.md` 則一併遵循，未指定則預設全自動執行、免人工開工核對），並同時遵守全域 `browser-last-testing` 紀律（預設 0 次開瀏覽器、介面可見實作不可見、禁止 `skip`/`only`/`fixme`/`todo` 與硬編碼本機個人路徑、卡關診斷 ≤10 步／≤2 快照且超限標 `未驗證`）。
 
 ---
 
@@ -13,11 +13,14 @@ description: Front Test 通用 0 Token 前端測試與可視化驗收工具開�
 
 ```bash
 # 統一 CLI（跨專案接入與日常操作）
-pnpm front-test init <targetDir> [--force]          # 一鍵安裝防作弊、限額診斷、pre-commit、E2E 守門與驗收範本
-pnpm front-test check [targetDir]                   # 執行防作弊全倉掃描
+pnpm front-test run <url | targetDir>               # 一鍵自動測試執行中網站或本機前端專案
+pnpm front-test plan [targetDir] [--agents=claude|codex|vscode] # 0 Token 靜態掃描並自動產出計畫與 Playwright 測試碼
+pnpm front-test ui [targetDir]                      # 啟動可視化零指令介面（http://127.0.0.1:4180）
+pnpm front-test init <targetDir> [--force]          # 一鍵安裝防作弊、個人路徑守門、限額診斷、pre-commit、E2E 守門與選用驗收範本
+pnpm front-test check [targetDir]                   # 執行防作弊與個人路徑洩漏全倉掃描
 pnpm front-test diagnose -- --session <id> -- <args> # 限額瀏覽器卡關診斷（上限 ≤10 步 / ≤2 快照）
 pnpm front-test report [targetDir]                  # 產出結構化 Markdown 批次驗收報告
-pnpm front-test dashboard [targetDir]               # 啟動統一測試與驗收中控台（http://127.0.0.1:4180）
+pnpm front-test dashboard [targetDir]               # 啟動統一測試與驗收中控台（同 ui，http://127.0.0.1:4180）
 
 # 工具倉完整自我驗證門禁
 pnpm verify              # 一次執行 integrity + typecheck + lint + build + test:unit + test:scripts + test:db + test:ui + test:e2e
@@ -54,13 +57,12 @@ pnpm test:e2e            # Playwright 核心 E2E（錯誤硬失敗＋A11y 守門
 
 ---
 
-## 3. 批次交付與必簽清單
+## 3. 自動交付與選用高風險檢查清單
 
-完成每批 2～4 個功能前：
+Front Test 預設**全自動完成規劃、實作與確定性驗證**，不強制要求人工開工核對或批次簽核：
 
-1. 依 [docs/ACCEPTANCE_TEMPLATE.md](../../../docs/ACCEPTANCE_TEMPLATE.md) 核對所有驗收條件。
-2. 執行 `pnpm verify`（或對應防作弊、型別、Lint 與全套 0 Token 測試）確認全綠。
-3. 在交付報告中逐項預檢 8 項必簽清單（未涉及項目註記 N/A）：
+1. 執行 `pnpm verify`（或對應防作弊、個人路徑檢查、型別、Lint 與全套 0 Token 測試）確認全綠。
+2. （**選用 Optional**）僅當團隊需要書面批次簽核或涉及高風險變更時，可依 [docs/ACCEPTANCE_TEMPLATE.md](../../../docs/ACCEPTANCE_TEMPLATE.md) 與以下 8 項高風險清單檢核（未涉及項目註記 N/A）：
    - [ ] 資料庫 Migration（`db/migrations/*.sql`）
    - [ ] RLS / 權限規則（非 superuser、`FORCE ROW LEVEL SECURITY`、fail-closed）
    - [ ] 正式環境金鑰（確認無寫死密鑰）

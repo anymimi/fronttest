@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiContractTab } from "./components/ApiContractTab";
 import { OverviewRunTab } from "./components/OverviewRunTab";
+import { QuickTestTab } from "./components/QuickTestTab";
 import { SignoffTab } from "./components/SignoffTab";
 import { TopBar } from "./components/TopBar";
 import { VisualAcceptanceTab } from "./components/VisualAcceptanceTab";
 import type { OverviewResponse } from "./types";
 
-type TabId = "overview" | "visual" | "signoff" | "openapi";
+type TabId = "quick" | "overview" | "visual" | "signoff" | "openapi";
 
 function countOpenApiEndpoints(openapi: Record<string, unknown> | null): number {
   if (!openapi) return 0;
@@ -24,7 +25,7 @@ function countOpenApiEndpoints(openapi: Record<string, unknown> | null): number 
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>("overview");
+  const [activeTab, setActiveTab] = useState<TabId>("quick");
   const [projectDir, setProjectDir] = useState<string>("");
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -69,6 +70,7 @@ export default function App() {
   );
 
   const tabs: ReadonlyArray<{ id: TabId; label: string; badge?: string }> = [
+    { id: "quick", label: "立即測試（Quick Test）" },
     { id: "overview", label: "總覽與一鍵執行" },
     {
       id: "visual",
@@ -77,7 +79,7 @@ export default function App() {
     },
     {
       id: "signoff",
-      label: "批次簽核",
+      label: "選用簽核（可跳過）",
       badge: overview ? String(overview.docs.length) : undefined,
     },
     {
@@ -152,7 +154,12 @@ export default function App() {
         </nav>
 
         {/* Tab Content */}
-        {!overview && loading ? (
+        {activeTab === "quick" ? (
+          <QuickTestTab
+            projectDir={projectDir}
+            onRefreshOverview={handleRefresh}
+          />
+        ) : !overview && loading ? (
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-12 text-center text-sm text-slate-400">
             正在載入專案測試與驗收資料...
           </div>

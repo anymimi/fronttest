@@ -1,3 +1,4 @@
 packages:
-  - "packages/*"
-  - "apps/*"
+  - "apps/dashboard"
+  - "examples/reference-app/packages/*"
+  - "examples/reference-app/apps/*"

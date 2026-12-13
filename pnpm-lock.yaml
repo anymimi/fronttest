@@ -77,7 +77,7 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.7)(@vitest/browser@3.2.7)(jiti@1.21.7)(jsdom@28.1.0)(tsx@4.23.15)
 
-  apps/extension:
+  examples/reference-app/apps/extension:
     devDependencies:
       '@front-test/core':
         specifier: workspace:*
@@ -92,7 +92,7 @@ importers:
         specifier: ^3.0.7
         version: 3.2.7(@types/node@22.20.7)(@vitest/browser@3.2.7)(jiti@1.21.7)(jsdom@26.1.0)(tsx@4.23.15)
 
-  apps/web:
+  examples/reference-app/apps/web:
     dependencies:
       '@front-test/core':
         specifier: workspace:*
@@ -156,7 +156,7 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.7)(@vitest/browser@3.2.7)(jiti@1.21.7)(jsdom@28.1.0)(tsx@4.23.15)
 
-  packages/api:
+  examples/reference-app/packages/api:
     dependencies:
       '@casl/ability':
         specifier: ^6.7.2
@@ -184,7 +184,7 @@ importers:
         specifier: ^3.0.7
         version: 3.2.7(@types/node@22.20.7)(@vitest/browser@3.2.7)(jiti@1.21.7)(jsdom@28.1.0)(tsx@4.23.15)
 
-  packages/connector:
+  examples/reference-app/packages/connector:
     dependencies:
       '@front-test/core':
         specifier: workspace:*
@@ -203,7 +203,7 @@ importers:
         specifier: ^3.0.7
         version: 3.2.7(@types/node@22.20.7)(@vitest/browser@3.2.7)(jiti@1.21.7)(jsdom@28.1.0)(tsx@4.23.15)
 
-  packages/core:
+  examples/reference-app/packages/core:
     dependencies:
       isomorphic-dompurify:
         specifier: ^2.22.0

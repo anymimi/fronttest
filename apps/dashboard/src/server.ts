@@ -253,6 +253,12 @@ function collectGitStatus(projectDir: string): GitStatusInfo {
   }
 }
 
+const ANSI_ESCAPE_REGEX = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, "g");
+
+function stripAnsi(input: string): string {
+  return input.replace(ANSI_ESCAPE_REGEX, "");
+}
+
 function collectIntegrityStatus(projectDir: string): IntegrityStatus {
   const checkedAt = new Date().toISOString();
   const scriptPath = path.join(
@@ -270,12 +276,14 @@ function collectIntegrityStatus(projectDir: string): IntegrityStatus {
   }
 
   try {
-    const stdout = execFileSync(process.execPath, [scriptPath, "--all"], {
-      cwd: projectDir,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 15000,
-    }).trim();
+    const stdout = stripAnsi(
+      execFileSync(process.execPath, [scriptPath, "--all"], {
+        cwd: projectDir,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 15000,
+      }),
+    ).trim();
     return {
       available: true,
       passed: true,
@@ -296,7 +304,9 @@ function collectIntegrityStatus(projectDir: string): IntegrityStatus {
       typeof execErr.stdout === "string"
         ? execErr.stdout
         : execErr.stdout?.toString("utf8") ?? "";
-    const combined = (stderrText || stdoutText || execErr.message || "FAILED").trim();
+    const combined = stripAnsi(
+      stderrText || stdoutText || execErr.message || "FAILED",
+    ).trim();
     return {
       available: true,
       passed: false,
@@ -496,62 +506,71 @@ function normalizeCoverageMetric(raw: unknown): CoverageMetric {
 }
 
 function collectCoverageSummaries(projectDir: string): CoveragePackageSummary[] {
-  const packagesDir = path.join(projectDir, "packages");
-  if (!fs.existsSync(packagesDir)) {
-    return [];
-  }
+  const candidateRoots = [
+    path.join(projectDir, "packages"),
+    path.join(projectDir, "examples", "reference-app", "packages"),
+  ];
 
   const results: CoveragePackageSummary[] = [];
-  let entries: fs.Dirent[] = [];
-  try {
-    entries = fs.readdirSync(packagesDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+  const seen = new Set<string>();
 
-  for (const entry of entries) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-    const summaryPath = path.join(
-      packagesDir,
-      entry.name,
-      "coverage",
-      "coverage-summary.json",
-    );
-    if (!fs.existsSync(summaryPath)) {
+  for (const packagesDir of candidateRoots) {
+    if (!fs.existsSync(packagesDir)) {
       continue;
     }
 
+    let entries: fs.Dirent[] = [];
     try {
-      const parsed = JSON.parse(fs.readFileSync(summaryPath, "utf8")) as {
-        total?: {
-          lines?: unknown;
-          statements?: unknown;
-          functions?: unknown;
-          branches?: unknown;
-        };
-      };
-      const lines = normalizeCoverageMetric(parsed.total?.lines);
-      const statements = normalizeCoverageMetric(parsed.total?.statements);
-      const functions = normalizeCoverageMetric(parsed.total?.functions);
-      const branches = normalizeCoverageMetric(parsed.total?.branches);
-      const meetsThreshold =
-        lines.pct >= COVERAGE_THRESHOLD_PCT &&
-        statements.pct >= COVERAGE_THRESHOLD_PCT &&
-        functions.pct >= COVERAGE_THRESHOLD_PCT &&
-        branches.pct >= COVERAGE_THRESHOLD_PCT;
-
-      results.push({
-        packageName: entry.name,
-        lines,
-        statements,
-        functions,
-        branches,
-        meetsThreshold,
-      });
+      entries = fs.readdirSync(packagesDir, { withFileTypes: true });
     } catch {
-      // Ignore malformed coverage summary
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (!entry.isDirectory() || seen.has(entry.name)) {
+        continue;
+      }
+      const summaryPath = path.join(
+        packagesDir,
+        entry.name,
+        "coverage",
+        "coverage-summary.json",
+      );
+      if (!fs.existsSync(summaryPath)) {
+        continue;
+      }
+
+      try {
+        const parsed = JSON.parse(fs.readFileSync(summaryPath, "utf8")) as {
+          total?: {
+            lines?: unknown;
+            statements?: unknown;
+            functions?: unknown;
+            branches?: unknown;
+          };
+        };
+        const lines = normalizeCoverageMetric(parsed.total?.lines);
+        const statements = normalizeCoverageMetric(parsed.total?.statements);
+        const functions = normalizeCoverageMetric(parsed.total?.functions);
+        const branches = normalizeCoverageMetric(parsed.total?.branches);
+        const meetsThreshold =
+          lines.pct >= COVERAGE_THRESHOLD_PCT &&
+          statements.pct >= COVERAGE_THRESHOLD_PCT &&
+          functions.pct >= COVERAGE_THRESHOLD_PCT &&
+          branches.pct >= COVERAGE_THRESHOLD_PCT;
+
+        seen.add(entry.name);
+        results.push({
+          packageName: entry.name,
+          lines,
+          statements,
+          functions,
+          branches,
+          meetsThreshold,
+        });
+      } catch {
+        // Ignore malformed coverage summary
+      }
     }
   }
 
@@ -744,8 +763,13 @@ function collectAcceptanceDocs(projectDir: string): AcceptanceDoc[] {
 }
 
 function collectOpenApiSpec(projectDir: string): Record<string, unknown> | null {
-  const openapiPath = path.join(projectDir, "packages", "api", "openapi.json");
-  if (!fs.existsSync(openapiPath)) {
+  const candidatePaths = [
+    path.join(projectDir, "packages", "api", "openapi.json"),
+    path.join(projectDir, "examples", "reference-app", "packages", "api", "openapi.json"),
+    path.join(projectDir, "openapi.json"),
+  ];
+  const openapiPath = candidatePaths.find((candidate) => fs.existsSync(candidate));
+  if (!openapiPath) {
     return null;
   }
   try {

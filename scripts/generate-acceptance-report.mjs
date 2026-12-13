@@ -123,7 +123,12 @@ function readE2eSummary(cwd) {
 
 function collectCoverageSummaries(cwd) {
   const rows = [];
-  const roots = ['packages', 'apps'];
+  const roots = [
+    'packages',
+    'apps',
+    'examples/reference-app/packages',
+    'examples/reference-app/apps',
+  ];
 
   for (const root of roots) {
     const rootAbs = path.join(cwd, root);

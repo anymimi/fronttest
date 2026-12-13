@@ -145,7 +145,8 @@ function isImplFile(relPath) {
     norm.startsWith('packages/') ||
     norm.startsWith('apps/') ||
     norm.startsWith('db/') ||
-    norm.startsWith('src/')
+    norm.startsWith('src/') ||
+    norm.startsWith('examples/')
   );
 }
 

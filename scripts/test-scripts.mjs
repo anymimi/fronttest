@@ -12,6 +12,7 @@ const __dirname = path.dirname(__filename);
 const INTEGRITY_SCRIPT = path.join(__dirname, 'check-test-integrity.mjs');
 const DIAGNOSE_SCRIPT = path.join(__dirname, 'playwright-diagnose.mjs');
 const REPORT_SCRIPT = path.join(__dirname, 'generate-acceptance-report.mjs');
+const CLI_SCRIPT = path.resolve(__dirname, '..', 'bin', 'front-test.mjs');
 
 function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'front-test-scripts-'));
@@ -340,6 +341,94 @@ describe('generate-acceptance-report.mjs', () => {
       assert.ok(fs.existsSync(summaryFile), 'GITHUB_STEP_SUMMARY should be written');
       const summaryContent = fs.readFileSync(summaryFile, 'utf8');
       assert.equal(summaryContent.trim(), reportContent.trim());
+    });
+  });
+});
+
+function runCli(args, cwd = process.cwd()) {
+  return spawnSync(process.execPath, [CLI_SCRIPT, ...args], {
+    cwd,
+    encoding: 'utf8',
+  });
+}
+
+describe('bin/front-test.mjs', () => {
+  it('prints bilingual usage help for --help', () => {
+    const res = runCli(['--help']);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /front-test <command>/);
+    assert.match(res.stdout, /init <targetDir> \[--force\]/);
+    assert.match(res.stdout, /check \[targetDir\]/);
+    assert.match(res.stdout, /diagnose \[\.\.\.args\]/);
+    assert.match(res.stdout, /report \[targetDir\]/);
+    assert.match(res.stdout, /dashboard \[targetDir\]/);
+  });
+
+  it('init copies 5 template files with executable pre-commit hook and skips existing files without --force', () => {
+    withTempDir((dir) => {
+      const first = runCli(['init', dir]);
+      assert.equal(first.status, 0, first.stderr);
+      assert.match(first.stdout, /git config core\.hooksPath \.githooks/);
+      assert.match(first.stdout, /front-test dashboard/);
+
+      const expectedFiles = [
+        'scripts/check-test-integrity.mjs',
+        'scripts/playwright-diagnose.mjs',
+        '.githooks/pre-commit',
+        'docs/ACCEPTANCE_TEMPLATE.md',
+        'e2e/fixtures.ts',
+      ];
+
+      for (const relPath of expectedFiles) {
+        const fullPath = path.join(dir, relPath);
+        assert.ok(fs.existsSync(fullPath), `Expected initialized file to exist: ${relPath}`);
+      }
+
+      const hookStat = fs.statSync(path.join(dir, '.githooks', 'pre-commit'));
+      assert.notEqual(
+        hookStat.mode & 0o111,
+        0,
+        '.githooks/pre-commit must have executable permission',
+      );
+
+      // Modify an existing file and verify second init without --force safely skips without overwriting
+      const sentinel = '# Custom acceptance doc that must not be overwritten\n';
+      const acceptancePath = path.join(dir, 'docs', 'ACCEPTANCE_TEMPLATE.md');
+      fs.writeFileSync(acceptancePath, sentinel, 'utf8');
+
+      const second = runCli(['init', dir]);
+      assert.equal(second.status, 0, second.stderr);
+      assert.equal(
+        fs.readFileSync(acceptancePath, 'utf8'),
+        sentinel,
+        'Second init without --force must not overwrite existing files',
+      );
+      assert.match(second.stdout, /Skipped existing \(5\)/);
+      assert.match(second.stdout, /ACCEPTANCE_TEMPLATE\.md/);
+    });
+  });
+
+  it('check runs integrity guard against targetDir and reports pass/fail accurately', () => {
+    withTempDir((dir) => {
+      writeTestFile(
+        dir,
+        'src/sample.test.ts',
+        'import { expect, it } from "vitest";\nit("works", () => { expect(1 + 1).toBe(2); });\n',
+      );
+
+      const passRes = runCli(['check', dir]);
+      assert.equal(passRes.status, 0, passRes.stderr);
+      assert.match(passRes.stdout, /\[PASS\]/);
+
+      writeTestFile(
+        dir,
+        'src/bad.test.ts',
+        'test.skip("skipped", () => { expect(a).toBe(b); });\n',
+      );
+
+      const failRes = runCli(['check', dir]);
+      assert.equal(failRes.status, 1, 'Expected check to fail on test.skip');
+      assert.match(failRes.stderr, /\[test\.skip\]/);
     });
   });
 });

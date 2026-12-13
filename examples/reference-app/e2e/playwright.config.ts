@@ -2,7 +2,7 @@ import path from "node:path";
 import { defineConfig, devices, type ReporterDescription } from "@playwright/test";
 
 const dirname = __dirname;
-const repoRoot = path.resolve(dirname, "..");
+const repoRoot = path.resolve(dirname, "../../..");
 
 const reporters: ReporterDescription[] = [
   ["list"],

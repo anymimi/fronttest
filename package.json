@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "front-test": "./bin/front-test.mjs"
+  },
   "packageManager": "pnpm@10.32.1",
   "engines": {
     "node": ">=20.0.0",
@@ -23,6 +26,7 @@
     "diagnose:browser": "node scripts/playwright-diagnose.mjs",
     "report:acceptance": "node scripts/generate-acceptance-report.mjs",
     "dashboard": "pnpm --filter @front-test/dashboard start",
+    "front-test": "node bin/front-test.mjs",
     "verify": "node scripts/check-test-integrity.mjs --all && pnpm typecheck && pnpm lint && pnpm build && pnpm test:unit && pnpm test:scripts && pnpm test:db && pnpm test:ui && pnpm test:e2e"
   },
   "devDependencies": {

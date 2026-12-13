@@ -1,43 +1,60 @@
-# front-test
+# Front Test
 
-Monorepo skeleton and deterministic 0-token testing foundation (`Vitest` + `PostgreSQL/Flyway RLS` + `Storybook 9` + `Playwright`).
+Universal **0-token frontend testing & visual acceptance toolkit** (`Vitest` + `PostgreSQL/Flyway RLS` + `Storybook 9` + `Playwright` + Local Acceptance Dashboard).
 
-## Quick Start
+Eliminate AI browser-token waste and test-cheating across **any** frontend project with deterministic quality gates, budget-capped browser diagnosis, and a cross-project visual sign-off dashboard.
+
+## 1-Minute Onboarding (Any Frontend Project)
 
 ```bash
+# 1. Install toolkit dependencies once
 pnpm install
-pnpm verify
+
+# 2. Bootstrap anti-cheat scanner, budget-capped diagnosis, pre-commit hook,
+#    Playwright error/A11y fixtures, and acceptance template into your app
+pnpm front-test init /path/to/your-app
+
+# 3. Enable pre-commit guard in your app
+cd /path/to/your-app && git config core.hooksPath .githooks
+
+# 4. Launch the unified visual acceptance dashboard targeting your app
+cd /Users/richcat/project/front_test
+pnpm front-test dashboard /path/to/your-app
 ```
 
-### Standard Test & Quality Commands
+Open **http://127.0.0.1:4180/** to inspect quality gates, dual-viewport screenshots, E2E videos, sign-off checklists, and OpenAPI specs.
+
+## CLI & Standard Commands
 
 | Command | Scope |
 |---|---|
-| `pnpm verify` | One-command full verification gate (`check:integrity --all` + `typecheck` + `lint` + `build` + `test:unit` + `test:db` + `test:ui` + `test:e2e`) |
-| `pnpm build` | Build all workspaces that define a `build` script |
-| `pnpm test:unit` | Pure TS/React unit tests across workspaces (`@front-test/core`, `@front-test/api`, `@front-test/connector`, `@front-test/extension`) |
-| `pnpm test:db` | Real PostgreSQL + Flyway RLS / CASL / free-tier quota integration tests |
-| `pnpm test:ui` | Storybook 9 + Vitest Browser Mode + a11y + editor interaction `play` tests |
-| `pnpm test:e2e` | Playwright core E2E flows with dual-viewport screenshots and video report |
-| `pnpm typecheck` | TypeScript type checking across all workspaces |
-| `pnpm lint` | ESLint checks across the repository |
-| `pnpm check:integrity` | Guardrail check blocking unauthorized `skip`/`fixme` additions |
-| `pnpm diagnose:browser` | Budget-capped browser diagnosis wrapper (≤10 steps, ≤2 snapshots; marks `UNVERIFIED` on limit) |
-| `pnpm dashboard` | Start the local testing & acceptance dashboard UI at `http://127.0.0.1:4180` |
+| `pnpm front-test --help` | Print full CLI usage and options |
+| `pnpm front-test init <targetDir> [--force]` | Install anti-cheat scanner, browser diagnosis cap, `.githooks/pre-commit`, `e2e/fixtures.ts`, and `docs/ACCEPTANCE_TEMPLATE.md` into any project |
+| `pnpm front-test check [targetDir]` | Run full anti-cheat integrity scan (`check-test-integrity.mjs --all`) on target project |
+| `pnpm front-test diagnose -- --session <id> -- <args>` | Budget-capped browser diagnosis wrapper (≤10 steps, ≤2 snapshots; marks `UNVERIFIED` on limit) |
+| `pnpm front-test report [targetDir]` | Generate structured Markdown acceptance report (`docs/reports/latest-acceptance-report.md`) |
+| `pnpm front-test dashboard [targetDir]` | Start the local testing & acceptance dashboard at `http://127.0.0.1:4180` targeting `targetDir` |
+| `pnpm verify` | Run full 0-token self-verification across toolkit scripts and built-in verification target (`integrity` + `typecheck` + `lint` + `build` + `test:unit` + `test:scripts` + `test:db` + `test:ui` + `test:e2e`) |
+| `pnpm test:scripts` | Unit & regression tests for CLI (`bin/front-test.mjs`) and guardrail scripts (`scripts/*.mjs`) |
+| `pnpm test:coverage` | Generate V8 coverage reports across tested packages |
 
-## Workspace Layout
+## Repository Layout
 
-- `packages/core` (`@front-test/core`): Zod/JSON schemas, strict HTML/CSS sanitizer, Extension DOM capture parser, scale-aware coordinate & undo/redo engine, and React 18 `PrototypeEditor` component.
-- `packages/api` (`@front-test/api`): Cloud API, CASL abilities, tenant-scoped PostgreSQL pool, and free-tier rate/quota guards.
-- `packages/connector` (`@front-test/connector`): Local connector providing ACP JSON-RPC Zod message contracts and safe real-Git CLI workspace operations.
-- `apps/web` (`@front-test/web`): Cloud React 18 + Vite + Tailwind web application and Storybook 9 UI test suite.
-- `apps/extension` (`@front-test/extension`): Chrome Extension MV3 minimal-permission capture shell and pure JS (`// @ts-check`) DOM-to-prototype capture module.
-- `apps/dashboard` (`@front-test/dashboard`): Local testing & acceptance dashboard UI (`http://127.0.0.1:4180`).
-- `db/`: Flyway PostgreSQL migrations and RLS policies.
-- `e2e/`: Playwright end-to-end test configuration and core scenarios.
-- `docs/batches/`: Per-batch acceptance criteria and sign-off records (e.g., `batch-02-acceptance.md`).
+### Toolkit Core (Universal)
 
-## Specifications & User Documentation
+- `bin/front-test.mjs`: Unified zero-dependency Node ESM CLI (`init`, `check`, `diagnose`, `report`, `dashboard`).
+- `templates/`: Project-agnostic templates (`e2e-fixtures.ts`, `pre-commit`, `ACCEPTANCE_TEMPLATE.md`) copied by `front-test init`.
+- `apps/dashboard/` (`@front-test/dashboard`): Cross-project visual testing & acceptance dashboard UI (`http://127.0.0.1:4180`).
+- `scripts/`: Core automation scripts (`check-test-integrity.mjs`, `playwright-diagnose.mjs`, `generate-acceptance-report.mjs`, `test-scripts.mjs`).
+- `docs/`: User manual, testing specification, benchmark analysis, and acceptance templates/reports.
+- `.githooks/` & `.github/workflows/`: Local pre-commit and CI integrity gates.
+- `AGENTS.md` & `.agents/skills/front-test-engineering/SKILL.md`: Cross-tool AI agent instructions and project skill.
+
+### Built-in Verification Target (Reference App)
+
+- `examples/reference-app/`: End-to-end reference target (`packages/{core,api,connector}`, `apps/{web,extension}`, `db/`, `e2e/`, `docker-compose.test.yml`) used solely by `pnpm verify` to validate Front Test itself against real Unit, PostgreSQL RLS, Storybook A11y, and Playwright E2E pipelines. **Not required or copied when adopting Front Test in your own projects.**
+
+## Documentation
 
 - **User Manual (用戶手冊)**: [docs/USER_MANUAL.md](./docs/USER_MANUAL.md)
 - Cross-tool AI entry point: [AGENTS.md](./AGENTS.md)

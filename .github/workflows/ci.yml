@@ -56,6 +56,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Install Playwright Chromium
+        run: pnpm --filter @front-test/web exec playwright install --with-deps chromium
+
       - name: Typecheck all workspaces
         run: pnpm typecheck
 

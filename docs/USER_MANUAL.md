@@ -1,170 +1,287 @@
-# Front Test 用戶手冊
+[English](./USER_MANUAL.md) | [繁體中文](./USER_MANUAL.zh-TW.md)
 
-**Front Test** 是一套獨立開源的 **0 Token 前端自動化測試與可視化驗證工具**——讓你 **30 秒內直接測試任何正在跑的網站或本機前端專案**，免手寫驗收單、免強制人工開工核對，同時內建防作弊與個人路徑洩漏硬守門。
+# Front Test User Manual
 
----
-
-## 1. 30 秒測你的產品（3 種零門檻用法）
-
-不需要寫任何設定檔，也不需要人工先寫驗收條件，直接選擇以下任一種方式即可開測：
-
-### 方式 1：測任何正在跑的網站（1 條指令）
-
-```bash
-front-test run http://localhost:3000
-# 若未全域連結，於工具倉根目錄執行：
-pnpm front-test run http://localhost:3000
-```
-
-自動以真實 Chromium 掃描目標網站並輸出完整健檢結果：
-- **JS 未捕獲例外（`pageerror`）** 與 **`console.error`**
-- **HTTP `5xx` 錯誤** 與 **網路請求失敗（`requestfailed`）**
-- **破圖偵測**（圖片載入失敗或 `naturalWidth === 0`）
-- **桌機（`1280×800`）／手機（`390×844`）橫向溢出** 偵測
-- **WCAG 無障礙（`@axe-core/playwright`）** 違規檢查
-- **桌機與手機雙端截圖** 自動留存
-
-### 方式 2：測任何本機前端專案（免人工寫驗收條件）
-
-```bash
-# 步驟 1：0 Token 靜態掃描專案，自動偵測框架／路由／表單／API，產出計畫與可執行 E2E 測試碼
-front-test plan ./your-app
-
-# （選用）一鍵銜接 Playwright 官方 AI Test Agents（Planner / Generator / Healer）
-front-test plan ./your-app --agents=claude   # 支援：claude | codex | vscode
-
-# 步驟 2：全自動執行測試
-front-test run ./your-app
-```
-
-執行 `front-test plan ./your-app` 會自動在目標專案產出：
-- `front-test.plan.md`：自動偵測的路由、互動表單、API 端點與驗證計畫（完全免人工起草）
-- `front-test.generated.spec.ts`：可直接執行的 Playwright E2E 測試檔
-
-### 方式 3：可視化零指令介面
-
-```bash
-front-test ui
-# 或：pnpm front-test ui
-```
-
-自動啟動本機可視化中控台 **http://127.0.0.1:4180/** ：
-- **測網站模式**：貼上任意網址（如 `http://localhost:3000`）→ 點一下即自動健檢並並排查看桌機／手機截圖。
-- **測專案模式**：貼上任意本機專案路徑（如 `./your-app`）→ 點一下即自動掃描並生成測試計畫與 Playwright 測試碼。
+**Front Test** is a standalone, **report-only**, low-token front-end testing tool. It audits any running website or local front-end project in **30 seconds** without ever creating, modifying, or deleting files in your project.
 
 ---
 
-## 2. 安裝與環境需求
+## 1. Installation & Requirements
 
-### 環境需求
-- **Node.js**：`>= 20.0.0`
-- **pnpm**：`10.x`
+### Requirements
+- **Node.js**: `>= 20.0.0`
+- **pnpm**: `>= 10.0.0`
 
-### 一次安裝
+### One-Time Setup
 
 ```bash
 git clone <repo-url> front-test
 cd front-test
 pnpm install
 
-# （選用）全域連結指令，之後可在任意資料夾直接輸入 `front-test`
+# Optional: link `front-test` globally so you can invoke it from any directory
 pnpm link --global
 ```
 
-> 若未執行全域連結，可在 `<repo-root>` 內使用 `pnpm front-test <command>` 替代 `front-test <command>`。
+> If you skip global linking, run commands inside the Front Test repository with `pnpm front-test <command>` (for example, `pnpm front-test run http://localhost:3000`).
+
+### Workspace & Report-Only Storage
+
+Front Test is **strictly report-only**:
+- It **never writes into your target project** — not reports, not plans, not screenshots, not config files.
+- Every run (`run.json`, `report.json`, `report.md`, `report.html`, `report.junit.xml`, `report.sarif.json`, `screenshots/`, `plan.md`, `generated.spec.ts`, and optional `notes.md`) is stored under **`$FRONT_TEST_HOME`** (default: **`~/.front-test`**).
+- If you pass `--out <dir>` to copy reports to another folder, Front Test explicitly refuses any destination inside the target project (`EINSIDETARGET`).
+- Run lifecycle states are tracked in `run.json`: `queued → running → passed | failed | error | cancelled`.
 
 ---
 
-## 3. CLI 常用指令速查表
+## 2. 30-Second Quick Start
 
-於任意目錄執行 `front-test ...`（或於 `<repo-root>` 執行 `pnpm front-test ...`）：
-
-| 指令 | 說明 | 預設輸出／網址 |
-|---|---|---|
-| `front-test run <url \| 專案路徑>` | 對任意執行中的網站（`http://` / `https://`）或本機前端專案執行全自動測試與健檢 | 終端報告＋雙端截圖 |
-| `front-test plan [專案路徑] [--agents=claude\|codex\|vscode]` | 0 Token 靜態分析框架／路由／表單／API，自動產出 `front-test.plan.md` 與 `front-test.generated.spec.ts`（可選一鍵銜接 Playwright 官方 AI Test Agents） | `front-test.plan.md`、`front-test.generated.spec.ts` |
-| `front-test ui [專案路徑]` / `front-test dashboard [專案路徑]` | 啟動可視化零指令中控台，支援網址一鍵健檢、專案自動生成測試、截圖／錄影檢視 | `http://127.0.0.1:4180` |
-| `front-test init <專案路徑> [--force]` | 將防作弊與個人路徑守門、卡關限額、`pre-commit`、E2E 守門與選用驗收單範本安裝到專案（預設不覆蓋既有檔案） | 目標專案 5 個檔案 |
-| `front-test check [專案路徑]` | 執行全倉防作弊與個人路徑洩漏掃描（`check-test-integrity.mjs --all`）；省略路徑則掃描當前目錄 | Exit `0` / 非 `0` |
-| `front-test diagnose -- --session <id> -- <args>` | 限額瀏覽器卡關診斷（硬上限 `≤ 10 步`、`≤ 2 次快照`，超限標記 `未驗證`） | 診斷報告與狀態 |
-| `front-test report [專案路徑]` | 彙整防作弊、覆蓋率與測試結果，產出結構化 Markdown 報告 | `docs/reports/latest-acceptance-report.md` |
-| `front-test --help` | 顯示完整 CLI 指令說明與參數用法 | 終端機 |
-| `pnpm verify` | 於 Front Test 工具倉執行全套 0 Token 自我驗證（防作弊、型別、Lint、建置、腳本回歸與內建驗證靶場全套測試） | Exit `0` / 非 `0` |
-
----
-
-## 4. （選用）為你的專案加上永久防作弊與 CI 守門
-
-如果你希望團隊或 AI 代理在日常提交程式碼時也受到自動保護，只需執行一次初始化：
+### Option A: Audit a Running Website
 
 ```bash
-front-test init ./your-app
-cd ./your-app && git config core.hooksPath .githooks
+front-test run http://localhost:3000
 ```
 
-指令會在 `./your-app` 安裝 5 個通用檔案（若已存在預設安全跳過，加 `--force` 才覆蓋）：
+Headless Chromium crawls same-origin pages (or URLs from `--sitemap` / `--urls`) and runs deterministic, 0-token checks:
+- **Runtime & Network**: uncaught `pageerror`, `console.error`, HTTP `5xx`, `requestfailed`
+- **Broken Links & Anchors**: HTTP `4xx`/`5xx` on navigations and sub-resources, broken same-origin `<a href>` links, missing `#fragment` anchor IDs (external links opt-in)
+- **Layout & Media**: broken images (`naturalWidth === 0`), desktop (`1280×800`) and mobile (`390×844`) horizontal overflow, and full-page screenshots
+- **Accessibility (WCAG)**: `@axe-core/playwright` violations filtered by `a11y.minImpact`
+- **SEO & Document Structure**: `<title>`, meta description, `<html lang>`, single `<h1>`, canonical link, viewport meta
+- **Security Headers & Mixed Content**: CSP, HSTS (on non-localhost HTTPS), `X-Content-Type-Options`, `Referrer-Policy`, frame protection, and mixed-content requests
+- **Web Vitals & Performance**: LCP, CLS, TTFB, and total transfer bytes
 
-| 安裝到目標專案的路徑 | 提供的能力 |
-|---|---|
-| `scripts/check-test-integrity.mjs` | 防作弊與個人路徑守門：攔截新增 `skip`/`only`/`fixme`/`todo`、空測試體、永真斷言、`eslint-disable`/`@ts-ignore` 繞過，以及硬編碼本機個人路徑（`/Users/<username>/`、`/home/<username>/`、`C:\Users\<username>\`），並標紅同次實作＋測試異動 |
-| `scripts/playwright-diagnose.mjs` | 瀏覽器卡關診斷限額包裝器：硬上限 `≤ 10 步`、`≤ 2 次快照`，超限立即中止並標記 `未驗證` |
-| `.githooks/pre-commit` | 提交前自動執行防作弊與個人路徑洩漏檢查（已自動設定可執行權限） |
-| `e2e/fixtures.ts` | 通用 Playwright 錯誤硬失敗守門（任何 `pageerror`、`console.error`、HTTP `>= 500`、`requestfailed` 自動失敗）與 `@axe-core/playwright` A11y 輔助 |
-| `docs/ACCEPTANCE_TEMPLATE.md` | （選用）若團隊需要人工書面驗收紀錄時可用的標準範本 |
+### Option B: Scan a Local Project (0 Tokens, Read-Only)
 
----
+```bash
+# Static 0-token scan -> saves plan.md & generated.spec.ts into ~/.front-test/runs/<runId>/
+front-test plan ./your-app
 
-## 5. 全自動工作流（人工核對與簽核皆為選用）
+# Or run static planning + read-only test-integrity scan together
+front-test run ./your-app
+```
 
-Front Test 預設採**全自動執行，無需人工介入開工步驟**：
+Your project directory stays 100% untouched (identical tree SHA-256 before and after). Copy `plan.md` or `generated.spec.ts` into your repository only if you choose to.
 
-1. **自動規劃與生成（0 Token，全自動）**：透過 `front-test plan ./your-app` 自動偵測路由、表單與 API 並產出測試計畫與可執行 E2E 測試碼，直接跳過傳統人工開工撰寫驗收條件的步驟。
-2. **自主開發與測試迴圈（人 0 分鐘，AI 預設 0 次開瀏覽器）**：
-   - AI 全程以確定性自動化測試（Unit / DB / UI / E2E）與靜態檢查作為背壓，不主動開啟瀏覽器消耗 Token。
-   - 僅在純日誌與測試無法定位的畫面／互動卡關時，於乾淨子對話呼叫 `front-test diagnose`（嚴格上限 **≤ 10 步、≤ 2 次快照**）；超限立即停止並標記為「**未驗證**」，禁止無限重試。
-   - 每次 `git commit` 與 CI 皆自動攔截測試作弊與本機個人路徑洩漏。
-3. **（選用）檢視結果與批次簽核**：人類完全不需要等待或手動開工；只在**想查看結果時**開啟 `front-test ui`（`http://127.0.0.1:4180/`）檢視綠燈狀態、桌機／手機雙端截圖與錄影，或在需要合規留存時使用「選用簽核（可跳過）」匯出 Markdown 簽核報告。
+### Option C: Launch the Bilingual Web UI
 
-### 與 AI Skill 的協作
-- **全域通用 Skill**（`~/.gemini/config/skills/browser-last-testing/SKILL.md`）：在支援 Skill 的 AI 工具中開啟**任何前端專案**自動生效，約束 AI 預設不開瀏覽器、嚴禁弱化測試、卡關時遵守步數與快照上限，且不強制人類開工核對。
-- **專案專屬規範**（`AGENTS.md` 與 `.agents/skills/front-test-engineering/SKILL.md`）：在 Front Test 工具倉或已接入專案中提供完整 CLI 與測試指令契約。
+```bash
+front-test ui
+```
 
----
-
-## 6. 可視化中控台操作指南（`front-test ui`）
-
-執行 `front-test ui [專案路徑]` 後開啟 **http://127.0.0.1:4180/** ：
-
-- **立即測試（Quick Test）**：零門檻首頁，直接貼上任意網址一鍵自動健檢並看雙端截圖，或貼上本機專案路徑一鍵掃描並生成測試計畫與 Playwright 測試碼。
-- **總覽與一鍵執行**：一目了然顯示 `防作弊 Integrity`、`Unit + V8 覆蓋率`、`DB RLS`、`Storybook UI & A11y`、`Playwright E2E` 狀態，點擊白名單動作按鈕透過 SSE 即時串流執行日誌。
-- **視覺驗收（雙 Viewport 截圖與錄影）**：並排對比 **桌機（`1280×800`）** 與 **手機（`390×844`）** 截圖，點擊開啟全螢幕 Lightbox，並可直接播放與下載 E2E `.webm` 流程錄影。
-- **選用簽核（可跳過）**：若團隊需要人工書面簽核紀錄，可檢視驗收文件、勾選高風險檢查清單並匯出 `docs/reports/signoff-*.md`；一般日常開發可直接跳過。
-- **API 契約（OpenAPI 3.1）**：自動載入目標專案的 `openapi.json`，依 HTTP Method 分類與搜尋端點 Schema。
+Opens **`http://127.0.0.1:4180`**. It starts with a clean empty state (no preloaded fake runs), lets you paste any URL or local project path, inspect live SSE progress, compare runs, copy Markdown prompts, or chat with the optional read-only AI assistant.
 
 ---
 
-## 7. 內建驗證靶場說明（`examples/reference-app/`）
+## 3. CLI Command Reference
 
-Front Test 倉庫內附有一個完整的內建範例靶場位於 `examples/reference-app/`（包含範例前端、後端 API、PostgreSQL Migration 與 Playwright E2E）。
+### Exit Codes
 
-- **唯一用途**：作為 Front Test 工具本體的**端對端自我驗證靶場**，讓 `pnpm verify` 每次變更都能在真實全棧環境下驗證防作弊腳本、覆蓋率、DB RLS、Storybook A11y、Playwright 守門與中控台皆 100% 正常運作。
-- **測試你自己的專案時完全不需要它**：無論使用 `front-test run`、`front-test plan`、`front-test ui` 或 `front-test init`，都不會複製也不會依賴 `examples/reference-app/` 內的任何檔案。
+| Exit Code | Meaning |
+|---:|---|
+| `0` | Passed (no findings at or above the configured failure threshold) |
+| `1` | Failed (one or more findings met or exceeded the threshold) |
+| `2` | Error (invalid CLI usage, unreachable target, invalid config, or cancelled/runtime error) |
+
+### Commands
+
+| Command | Description | Key Options |
+|---|---|---|
+| `front-test run <url \| dir>` | Audit a running `http(s)://` URL or scan a local project directory (read-only). | `--config <file>`, `--sitemap <url\|file>`, `--urls <file>`, `--max-pages <n>`, `--timeout <ms>`, `--diff <baseRunId>`, `--fail-on <any\|new\|critical\|serious\|moderate\|minor\|none>`, `--step-summary`, `--out <dir>`, `--no-integrity`, `--lang <en\|zh-TW>`, `--json` |
+| `front-test plan <dir>`<br>(alias `front-test scan <dir>`) | Static 0-token read-only project scanner. Detects framework, routes, forms, buttons, test selectors, and API endpoints; writes `plan.md` & `generated.spec.ts` to the Front Test workspace. | `--out <dir>`, `--lang <en\|zh-TW>`, `--json` |
+| `front-test runs` | List stored runs (newest first) with status, type, duration, and severity breakdown. | `--limit <n>` (default `20`), `--status <status>`, `--type <url\|project>`, `--lang <en\|zh-TW>`, `--json` |
+| `front-test show <runId>` | Display a stored run's metadata, summary, issues, and report paths. | `--lang <en\|zh-TW>`, `--json` |
+| `front-test diff <baseRunId> <headRunId>` | Compare two runs by stable issue `fingerprint` and list **new**, **fixed**, and **persisting** issues. | `--lang <en\|zh-TW>`, `--json` |
+| `front-test clean` | Delete old runs from `$FRONT_TEST_HOME` / `~/.front-test`. Never deletes active `queued`/`running` runs unless `--all` is passed. | `--all`, `--older-than <days>`, `--keep <n>` (default keeps latest `50`), `--lang <en\|zh-TW>`, `--json` |
+| `front-test ui`<br>(alias `front-test dashboard`) | Start the local bilingual web UI (`127.0.0.1` loopback only). | `--port <n>` (default `4180` or `DASHBOARD_PORT`), `--lang <en\|zh-TW>` |
+| `front-test chat [runId]` | Start an interactive session (or single-turn query) with the optional, strictly read-only BYOK AI assistant over your stored runs. Off by default; prints plain-text setup instructions when unconfigured. | `--message <text>`, `--lang <en\|zh-TW>`, `--json` |
+| `front-test check [dir]` | Run the read-only test-integrity & personal-path leak scanner (`scripts/check-test-integrity.mjs`). Defaults to `--all`. | `--staged`, `--base <ref>`, `--lang <en\|zh-TW>` |
+| `front-test diagnose -- --session <id> -- <args>` | Budget-capped browser diagnosis helper (`<= 10` steps, `<= 2` snapshots; stops and marks `UNVERIFIED` when capped). | `--session <id>`, `-- <playwright args>` |
+| `front-test --help` | Print full CLI help in the active language. | `--lang <en\|zh-TW>` |
+
+### Language Selection (CLI & Reports)
+
+Resolution priority:
+1. `--lang en` or `--lang zh-TW` CLI flag
+2. `FRONT_TEST_LANG` environment variable
+3. Workspace preference saved in `~/.front-test/config.json` (`lang`)
+4. System locale (`LC_ALL` / `LANG`), falling back to `en`
 
 ---
 
-## 8. 常見問題排解（FAQ）
+## 4. Configuration Reference (`front-test.config.json`)
 
-**Q1：如何把 Front Test 或自己的專案加入 IDE／Antigravity 工作區？**
-在 IDE 或 Antigravity 中選擇 **Open Folder / Projects → `+`**，指向你本機複製的 `<repo-root>` 或你的目標前端專案目錄（例如 `./your-app`）即可。
+Front Test works with zero configuration. When you want custom crawl limits, URL filters, thresholds, or ignore rules, place a `front-test.config.json` file in your project root or pass `--config <file>`. **Front Test only reads this file and never modifies or creates it.**
 
-**Q2：提交程式碼時被 `.githooks/pre-commit` 攔截怎麼辦？**
-表示本次變更觸發了硬守門規則，包含：在測試檔新增禁止語法（`test.skip`、`.only`、`test.fixme`、`test.todo`、空測試體、`expect(true).toBe(true)`、`eslint-disable`、`@ts-ignore`），或在任何追蹤檔案中寫死了本機個人路徑（如 `/Users/<username>/`、`/home/<username>/`、`C:\Users\<username>\`）。請直接修正問題，**切勿使用 `git commit --no-verify` 繞過**（CI 端仍會阻擋合併）。
+```json
+{
+  "maxPages": 10,
+  "include": ["/**", "!/admin/**"],
+  "exclude": ["/legacy/**", "/^\\/debug\\//i"],
+  "viewports": [
+    { "name": "desktop", "width": 1280, "height": 800 },
+    { "name": "mobile", "width": 390, "height": 844 }
+  ],
+  "thresholds": {
+    "severity": "serious",
+    "categories": {
+      "broken-link": true,
+      "seo": true,
+      "security": true,
+      "performance": true,
+      "a11y": true
+    },
+    "performance": {
+      "lcpMs": { "moderate": 2500, "serious": 4000 },
+      "cls": { "moderate": 0.1, "serious": 0.25 },
+      "ttfbMs": { "moderate": 800, "serious": 1800 },
+      "transferBytes": { "moderate": 1500000, "serious": 3000000 }
+    }
+  },
+  "a11y": {
+    "minImpact": "moderate"
+  },
+  "ignore": {
+    "console": ["/ResizeObserver loop/i"],
+    "issues": ["fp_example123456"]
+  },
+  "externalLinks": false,
+  "auth": {
+    "storageState": null,
+    "headers": {}
+  },
+  "failOn": "any"
+}
+```
 
-**Q3：本機沒有啟動 Docker，跑 DB 測試（如 `pnpm test:db`）會失敗嗎？**
-不會。在工具倉自我驗證時，若本機未啟動 Docker Desktop 但有安裝本機 PostgreSQL（例如 Homebrew `postgresql`），測試腳本會自動在系統暫存目錄啟動隔離的臨時 PostgreSQL 實例、套用 Migration 並以非 superuser 角色執行 RLS 測試，結束後自動關閉並清理。若 Docker 有啟動或於 CI 環境中，則自動使用 Docker Compose。
+### Schema Fields
 
-**Q4：我的專案只有單純的前端網站，沒有 Storybook 或 PostgreSQL，也能用 Front Test 嗎？**
-完全可以。直接執行 `front-test run http://localhost:3000` 或 `front-test plan ./your-app && front-test run ./your-app` 即可零設定開測，完全不依賴 Storybook 或 PostgreSQL。
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `maxPages` | integer `>= 1` | `10` | Maximum number of pages audited per URL run. |
+| `include` | `string[]` | `[]` | URL globs (`*`, `**`, `?`) or `/regex/flags` patterns to include. Empty allows all discovered URLs. |
+| `exclude` | `string[]` | `[]` | URL globs or `/regex/flags` patterns to skip. |
+| `viewports` | `{ name, width, height }[]` | `desktop (1280×800)`, `mobile (390×844)` | Unique viewport names (`width`: 200–7680, `height`: 200–4320). |
+| `thresholds.severity` | `'critical' \| 'serious' \| 'moderate' \| 'minor' \| 'none'` | `'serious'` | Minimum severity that causes exit code `1`. Set `'none'` for report-only non-blocking runs. |
+| `thresholds.categories` | `Record<string, boolean>` | `{}` | Set any check category (e.g. `seo`, `security`, `performance`, `broken-link`, `a11y`) to `false` to disable it. |
+| `thresholds.performance` | object | Web Vitals defaults | Optional `moderate` / `serious` thresholds for `lcpMs`, `cls`, `ttfbMs`, and `transferBytes`. |
+| `a11y.minImpact` | `'critical' \| 'serious' \| 'moderate' \| 'minor'` | `'minor'` | Drops axe-core violations below this impact level. |
+| `ignore.console` | `string[]` | `[]` | Regex allowlist for known benign `console.error` messages. |
+| `ignore.issues` | `string[]` | `[]` | Stable issue `fingerprint` IDs to suppress from reports and gating. |
+| `externalLinks` | `boolean` | `false` | When `true`, also verifies cross-origin `<a href>` links (same-origin links are always checked). |
+| `auth.storageState` | `string \| null` | `null` | Optional path to a Playwright storage-state JSON file for authenticated pages (read-only). |
+| `auth.headers` | `Record<string, string>` | `{}` | Extra HTTP headers sent on audit requests (redacted from AI prompts and evidence bundles). |
+| `failOn` | `'any' \| 'new'` | `'any'` | `'any'` fails on all issues at or above `thresholds.severity`; `'new'` (with `--diff`) fails only on newly introduced regressions. |
 
-**Q5：什麼時候才需要啟用視覺基準圖比對（`toHaveScreenshot`）與線上監控？**
-依 [docs/TESTING_SPEC.md](./TESTING_SPEC.md) 第 9 節：早期開發階段介面變動頻繁，預設以「雙 viewport 截圖＋自動溢出／破圖／A11y 守門」取代高維護成本的 pixel diff 基準圖；待產品**正式上線並有真實流量**後，再啟用 `toHaveScreenshot`、Aria Snapshot 與 Sentry Session Replay。
+> Unknown keys in `front-test.config.json` are rejected with a clear validation error (`ECONFIGINVALID`) so typos never silently pass.
+
+---
+
+## 5. Visual Interface Guide (`front-test ui`)
+
+Run `front-test ui` (or `front-test ui --port 4200`) and open **`http://127.0.0.1:4180`**. The server binds strictly to `127.0.0.1` with loopback `Host`/`Origin` validation and serves artifacts exclusively from your Front Test workspace.
+
+### Clean Empty Start & Launching Runs
+- When no runs exist yet, the home view starts completely blank — **no preloaded mock runs or reference-app clutter**.
+- Enter a live URL (`http://localhost:3000`) to run a full browser audit, or enter a local directory path (`./your-app`) for a read-only project scan.
+- Active runs stream progress in real time via SSE (`queued → running → passed | failed | error | cancelled`).
+
+### Run History & Cleanup
+- The Run History list shows status badges, target, run type, duration, and severity counts (`critical` / `serious` / `moderate` / `minor`).
+- Delete individual runs with one click, or open **Settings** to configure retention (`keep` count / `olderThanDays`) and clear history (`POST /api/runs/clean`).
+
+### Run Detail View
+- **Summary**: Pass/fail status, severity breakdown, per-page table, and one-click downloads for **`report.html`**, **`report.json`**, **`report.junit.xml`**, and **`report.sarif.json`**.
+- **Issues & Copy as Prompt**: Filter by severity/category or search text. Every issue includes a **"Copy as Prompt"** button (zero API key required) that copies a size-capped, secret-redacted Markdown evidence bundle ready for pasting into Claude Code, Codex, Cursor, or any chat tool.
+- **Run-to-Run Diff**: Select any earlier baseline run in the Diff selector to see **New**, **Fixed**, and **Persisting** issues computed by stable fingerprint.
+- **Screenshots**: Side-by-side desktop (`1280×800`) and mobile (`390×844`) captures with a keyboard-navigable fullscreen lightbox.
+- **Plan & Generated Spec** (for project scans): View and copy `plan.md` and `generated.spec.ts` directly from the UI (never written to your project).
+- **Notes (Optional)**: Record optional reviewer notes — saved strictly inside `~/.front-test/runs/<runId>/notes.md`, never in your project.
+
+### Optional Read-Only AI Test Assistant in the UI
+- Open the **AI Assistant** panel/tab (clearly labeled *Optional · Read-Only · Analyzes reports only, never edits code*).
+- Choose a provider (**OpenAI**, **Anthropic**, **Google Gemini**, **OpenRouter**, **DeepSeek**, **Ollama**, **LM Studio**, or **OpenAI-compatible**), model, and optional base URL.
+- **Memory-only API Key**: Non-secret preferences are saved to `~/.front-test/config.json` (`0600`), while the API key you enter is kept **only in process memory** for the current session and is **never written to disk**. Clearing the key or restarting the server removes it immediately.
+- Every chat response shows the 0-token deterministic run summary first, lists the exact read-only tool calls made (`list_runs`, `get_run_summary`, `list_issues`, `get_issue`, `get_plan`, `diff_runs`), and displays token usage against your session cap.
+
+### Language Switching
+- Click the **EN / 繁體中文** switcher in the top bar at any time. The UI auto-detects `navigator.language` on first visit and remembers your choice.
+
+---
+
+## 6. CI Integration
+
+Front Test writes CI-native reports into every run directory (`~/.front-test/runs/<runId>/`, or copied to a separate folder via `--out ./ci-reports`):
+- **`report.junit.xml`**: Standard JUnit XML 1.0 compatible with GitHub Actions, GitLab CI, Jenkins, and CircleCI test viewers.
+- **`report.sarif.json`**: SARIF 2.1.0 compatible with GitHub Code Scanning / Security tab.
+- **`--step-summary`**: Appends a localized Markdown summary directly to `$GITHUB_STEP_SUMMARY` when running in GitHub Actions.
+- **`--diff <baseRunId> --fail-on new`**: Gate pull requests only on newly introduced regressions while tracking existing findings.
+
+### Example GitHub Actions Workflow
+
+```yaml
+name: Front Test Audit
+on: [pull_request]
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # Start your app (example: http://localhost:3000) and run Front Test
+      - name: Run Front Test URL audit
+        env:
+          FRONT_TEST_HOME: ${{ runner.temp }}/front-test-home
+        run: |
+          front-test run http://localhost:3000 \
+            --config ./front-test.config.json \
+            --max-pages 10 \
+            --step-summary \
+            --out ${{ runner.temp }}/front-test-artifacts
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: front-test-reports
+          path: ${{ runner.temp }}/front-test-artifacts
+```
+
+---
+
+## 7. Optional Manual Copy-Paste Templates
+
+Because Front Test is strictly report-only, it does not provide an auto-installer (`init`) that modifies your repository. If you want to adopt its Playwright error-gate fixtures, Git `pre-commit` integrity hook, or optional human acceptance checklist, you can manually copy the standalone recipes documented in **[templates/README.md](../templates/README.md)**.
+
+---
+
+## 8. Frequently Asked Questions (FAQ)
+
+**Q1: Does Front Test ever modify files inside my repository?**
+No. All runs, reports, screenshots, generated plans, and reviewer notes are stored in `~/.front-test` (or `$FRONT_TEST_HOME`). Even `--out <dir>` refuses any path inside the target project directory.
+
+**Q2: Where is my test history stored, and how do I delete it?**
+By default in `~/.front-test/runs/` (override with `FRONT_TEST_HOME=/path/to/dir`). Run `front-test clean --keep 20`, `front-test clean --older-than 30`, or `front-test clean --all` anytime — or clear history from the **Settings** view in `front-test ui`.
+
+**Q3: Do I need an LLM API key to use Front Test?**
+No. All URL audits, project scans, diffs, CI reports, visual screenshots, and the **"Copy as Prompt"** button work at **0 tokens** with no API key. The AI assistant is completely optional and off by default.
+
+**Q4: Is my LLM API key ever saved to disk or included in reports?**
+Never. `config.json` stores only non-secret settings (`provider`, `model`, `baseUrl`, `enabled`). Your API key is read from `FRONT_TEST_LLM_API_KEY` or held strictly in server process memory during your UI session, and every error log or status display redacts keys (`sk-…abcd`).
+
+**Q5: Can the AI assistant automatically fix bugs in my code?**
+No, by design. Front Test is a **report-only** testing product. The assistant only has read-only tools over stored reports and can only provide text explanations, root-cause hypotheses citing issue IDs, and suggested fix snippets for you to review.
+
+**Q6: What is `examples/reference-app/` in this repository?**
+It is an internal self-verification target used solely by `pnpm verify` to test Front Test itself against real Unit, PostgreSQL RLS, Storybook A11y, and Playwright E2E pipelines. You never need it when testing your own websites or repositories.
+
+**Q7: Why was my commit blocked by `front-test check` / `.githooks/pre-commit`?**
+The integrity guard blocks newly added `test.skip`, `.only`, `test.fixme`, `test.todo`, empty tests, tautology assertions (`expect(true).toBe(true)`), `eslint-disable` / `@ts-ignore` suppressions in tests, and hardcoded local personal paths (`/Users/<username>/`, `/home/<username>/`, `C:\Users\<username>\`). Fix the flagged lines directly rather than bypassing with `--no-verify`.

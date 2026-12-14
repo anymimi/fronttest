@@ -1,11 +1,12 @@
 /**
- * Front Test — 0 Token 靜態自動規劃與測試用例生成器
- * Zero-Token Static Project Planner & Playwright Test Generator.
+ * Front Test — zero-token static project planner & Playwright spec generator.
+ * Read-only: inspects the target project, never writes to it.
  * Pure Node ESM, zero external dependencies.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createT } from './i18n/index.mjs';
 
 const SCAN_ROOTS = ['src', 'app', 'pages', 'public'];
 const IGNORED_DIRS = new Set([
@@ -291,9 +292,11 @@ function getTestableRoutes(routes) {
 }
 
 /**
- * Build the structured Markdown acceptance & test plan (front-test.plan.md).
+ * Build the structured, localized Markdown test plan.
+ * @param {object} summary planProject() data
+ * @param {(key: string, vars?: object) => string} t translator from i18n createT()
  */
-function buildPlanMarkdown(summary) {
+export function buildPlanMarkdown(summary, t) {
   const {
     projectName,
     framework,
@@ -308,78 +311,70 @@ function buildPlanMarkdown(summary) {
   const routeRows = routes
     .map((route) => {
       const isDynamic = route.includes(':') || route.includes('[');
-      const note = isDynamic ? '動態路由（需代入測試 ID）' : '靜態可直達路由';
-      return `| \`${route}\` | HTTP < 400、零 pageerror、零 console.error、零 5xx、1280×800 & 390×844 無橫向溢出 | ${note} |`;
+      const note = isDynamic ? t('plan.routeDynamic') : t('plan.routeStatic');
+      return `| \`${route}\` | ${t('plan.routeChecks')} | ${note} |`;
     })
     .join('\n');
 
-  const testIdList =
-    interactiveElements.testIds.length > 0
-      ? interactiveElements.testIds.map((id) => `- \`[data-testid="${id}"]\``).join('\n')
-      : '- （尚未偵測到 `data-testid`，建議為關鍵互動元件補上穩定選擇器）';
+  const list = (items, render, empty) => (items.length > 0 ? items.map(render).join('\n') : `- ${empty}`);
+  const none = t('plan.notDetected');
 
-  const ariaLabelList =
-    interactiveElements.ariaLabels.length > 0
-      ? interactiveElements.ariaLabels.map((label) => `- \`aria-label="${label}"\``).join('\n')
-      : '- （尚未偵測到 `aria-label`）';
-
-  const apiList =
-    apiEndpoints.length > 0
-      ? apiEndpoints.map((ep) => `- \`${ep}\``).join('\n')
-      : '- （尚未於前端程式碼偵測到 `/api/...` 端點）';
-
-  return `# Front Test 自動化驗收計畫（${projectName}）
-
-> 本文件由 **Front Test 0 Token 靜態規劃引擎** 自動掃描產生，無需人工撰寫驗收條件即可直接執行測試。
-
-## 1. 專案偵測摘要
-
-| 項目 | 偵測結果 |
-| --- | --- |
-| 專案框架 | ${framework} |
-| 套件管理器 | \`${packageManager}\` |
-| 開發啟動腳本 | ${scripts.dev ? `\`${packageManager} run ${scripts.dev}\`` : '（未偵測）'} |
-| 測試腳本 | ${scripts.test ? `\`${packageManager} run ${scripts.test}\`` : '（未偵測）'} |
-| 靜態掃描檔案數 | ${scannedFilesCount} |
-| 偵測路由數 | ${routes.length} |
-| 偵測表單 / 按鈕數 | ${interactiveElements.forms} forms / ${interactiveElements.buttons} buttons |
-| 偵測 API 端點數 | ${apiEndpoints.length} |
-
-## 2. 路由驗收矩陣（自動生成）
-
-| 路由 | 必檢自動化守門項目 | 備註 |
-| --- | --- | --- |
-${routeRows}
-
-## 3. 互動元素與表單檢核
-
-- 偵測表單（\`<form>\`）：**${interactiveElements.forms}** 個
-- 偵測按鈕（\`<button>\`）：**${interactiveElements.buttons}** 個
-
-### 3.1 偵測到的 \`data-testid\` 選擇器
-${testIdList}
-
-### 3.2 偵測到的 \`aria-label\` 無障礙標記
-${ariaLabelList}
-
-## 4. 偵測到的 API 端點（錯誤守門對象）
-
-${apiList}
-
-## 5. 全域自動化品質守門（零 Mock 驗證）
-
-- [ ] **HTTP 狀態守門**：所有可直達路由回傳 HTTP \`< 400\`，無未處理 \`>= 500\` 伺服器錯誤。
-- [ ] **零執行期錯誤**：全流程零未捕獲 \`pageerror\`、零 \`console.error\`、零 \`requestfailed\`。
-- [ ] **響應式版面守門**：桌機（\`1280×800\`）與手機（\`390×844\`）皆滿足 \`scrollWidth <= clientWidth + 2\`（無橫向溢出）。
-- [ ] **視覺完整性守門**：頁面圖片皆正常載入（零 \`naturalWidth === 0\` 破圖）。
-- [ ] **WCAG A11y 無障礙檢查**：關鍵頁面無嚴重無障礙違規。
-`;
+  return [
+    `# ${t('plan.title', { name: projectName })}`,
+    '',
+    `> ${t('plan.intro')}`,
+    '',
+    `## 1. ${t('plan.sectionSummary')}`,
+    '',
+    `| ${t('plan.colItem')} | ${t('plan.colResult')} |`,
+    '| --- | --- |',
+    `| ${t('plan.framework')} | ${framework} |`,
+    `| ${t('plan.packageManager')} | \`${packageManager}\` |`,
+    `| ${t('plan.devScript')} | ${scripts.dev ? `\`${packageManager} run ${scripts.dev}\`` : none} |`,
+    `| ${t('plan.testScript')} | ${scripts.test ? `\`${packageManager} run ${scripts.test}\`` : none} |`,
+    `| ${t('plan.scannedFiles')} | ${scannedFilesCount} |`,
+    `| ${t('plan.routes')} | ${routes.length} |`,
+    `| ${t('plan.formsButtons')} | ${interactiveElements.forms} / ${interactiveElements.buttons} |`,
+    `| ${t('plan.apis')} | ${apiEndpoints.length} |`,
+    '',
+    `## 2. ${t('plan.sectionRoutes')}`,
+    '',
+    `| ${t('plan.colRoute')} | ${t('plan.colChecks')} | ${t('plan.colNote')} |`,
+    '| --- | --- | --- |',
+    routeRows,
+    '',
+    `## 3. ${t('plan.sectionInteractive')}`,
+    '',
+    `- ${t('plan.formsCount', { count: interactiveElements.forms })}`,
+    `- ${t('plan.buttonsCount', { count: interactiveElements.buttons })}`,
+    '',
+    `### 3.1 \`data-testid\``,
+    list(interactiveElements.testIds, (id) => `- \`[data-testid="${id}"]\``, t('plan.noTestIds')),
+    '',
+    `### 3.2 \`aria-label\``,
+    list(interactiveElements.ariaLabels, (label) => `- \`aria-label="${label}"\``, t('plan.noAriaLabels')),
+    '',
+    `## 4. ${t('plan.sectionApis')}`,
+    '',
+    list(apiEndpoints, (ep) => `- \`${ep}\``, t('plan.noApis')),
+    '',
+    `## 5. ${t('plan.sectionGates')}`,
+    '',
+    `- [ ] ${t('plan.gateHttp')}`,
+    `- [ ] ${t('plan.gateRuntime')}`,
+    `- [ ] ${t('plan.gateLayout')}`,
+    `- [ ] ${t('plan.gateImages')}`,
+    `- [ ] ${t('plan.gateA11y')}`,
+    '',
+    `> ${t('plan.reportOnly')}`,
+    '',
+  ].join('\n');
 }
 
 /**
- * Build the directly runnable Playwright Test spec (front-test.generated.spec.ts).
+ * Build a runnable Playwright Test spec (stored as generated.spec.ts in the run dir).
  */
-function buildGeneratedSpec(summary) {
+export function buildGeneratedSpec(summary) {
   const testableRoutes = getTestableRoutes(summary.routes);
   const routesLiteral = JSON.stringify(testableRoutes, null, 2);
 
@@ -389,8 +384,9 @@ function buildGeneratedSpec(summary) {
  * Auto-generated by Front Test 0-Token Static Planner.
  * Framework: ${summary.framework}
  *
- * Run with:
- *   BASE_URL=http://localhost:3000 npx playwright test front-test.generated.spec.ts
+ * Front Test never writes this file into your project. To use it, copy it
+ * into your own test folder yourself, then run:
+ *   BASE_URL=http://localhost:3000 npx playwright test generated.spec.ts
  */
 
 const BASE_URL = (process.env.BASE_URL || 'http://127.0.0.1:3000').replace(/\\/$/, '');
@@ -453,21 +449,21 @@ for (const route of ROUTES) {
 }
 
 /**
- * Scan a frontend project statically (0 Token) and generate acceptance plan & Playwright spec.
+ * Scan a frontend project statically (0 token). PURE: reads the target
+ * project only and never writes anything to disk. Persisting the plan is the
+ * job of engine.mjs (into the Front Test workspace).
  *
  * @param {string} targetDir - Path to the frontend project directory.
- * @param {{ write?: boolean, outDir?: string }} [options]
+ * @param {{ lang?: string }} [options]
  */
 export function planProject(targetDir, options = {}) {
   const resolvedTarget = path.resolve(targetDir || '.');
   if (!fs.existsSync(resolvedTarget) || !fs.statSync(resolvedTarget).isDirectory()) {
-    throw new Error(`Target project directory does not exist: ${resolvedTarget}`);
+    const error = new Error(`Target project directory does not exist: ${resolvedTarget}`);
+    error.code = 'ENOTDIR';
+    throw error;
   }
-
-  const shouldWrite = options.write !== false;
-  const outDir = options.outDir
-    ? path.resolve(options.outDir)
-    : path.join(resolvedTarget, 'front-test-output');
+  const t = createT(options.lang);
 
   const pkg = readJsonSafe(path.join(resolvedTarget, 'package.json'));
   const projectName =
@@ -493,6 +489,7 @@ export function planProject(targetDir, options = {}) {
     forms: 0,
     buttons: 0,
   };
+  let routesDetected = false;
 
   for (const absFile of files) {
     const relPosix = path.relative(resolvedTarget, absFile).split(path.sep).join('/');
@@ -510,7 +507,8 @@ export function planProject(targetDir, options = {}) {
     scanFileContent(content, acc);
   }
 
-  if (acc.routes.size === 0) {
+  routesDetected = acc.routes.size > 0;
+  if (!routesDetected) {
     acc.routes.add('/');
   }
 
@@ -526,7 +524,6 @@ export function planProject(targetDir, options = {}) {
   const summary = {
     projectName,
     projectDir: resolvedTarget,
-    outDir,
     framework,
     packageManager,
     scripts: {
@@ -534,33 +531,18 @@ export function planProject(targetDir, options = {}) {
       test: testScriptName,
       all: rawScripts,
     },
+    hasPackageJson: Boolean(pkg),
     scannedFilesCount: files.length,
+    routesDetected,
     routes,
+    testableRoutes: getTestableRoutes(routes),
     interactiveElements,
     apiEndpoints,
   };
 
-  const planMarkdown = buildPlanMarkdown(summary);
-  const generatedSpec = buildGeneratedSpec(summary);
-
-  let planPath = null;
-  let specPath = null;
-
-  if (shouldWrite) {
-    fs.mkdirSync(outDir, { recursive: true });
-    planPath = path.join(outDir, 'front-test.plan.md');
-    specPath = path.join(outDir, 'front-test.generated.spec.ts');
-    fs.writeFileSync(planPath, planMarkdown, 'utf8');
-    fs.writeFileSync(specPath, generatedSpec, 'utf8');
-  }
-
   return {
     ...summary,
-    planMarkdown,
-    generatedSpec,
-    files: {
-      planPath,
-      specPath,
-    },
+    planMarkdown: buildPlanMarkdown(summary, t),
+    generatedSpec: buildGeneratedSpec(summary),
   };
 }

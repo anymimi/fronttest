@@ -1,571 +1,602 @@
 #!/usr/bin/env node
 /**
- * Front Test 通用前端測試工具 CLI
- * Universal Front Test CLI (pure Node ESM).
+ * Front Test CLI — report-only front-end testing.
+ *
+ * Front Test never modifies the project under test. Every output (run state,
+ * reports, screenshots, generated test plans) lives in the Front Test
+ * workspace: $FRONT_TEST_HOME or ~/.front-test.
+ *
+ * Exit codes: 0 = passed, 1 = issues found (failed), 2 = error / invalid usage.
  */
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { planProject } from '../src/planner.mjs';
-import { runUrlAudit } from '../src/urlRunner.mjs';
+import { createAssistant, getAssistantStatus } from '../src/assistant/index.mjs';
+import { VALID_FAIL_ON, VALID_THRESHOLD_SEVERITIES } from '../src/config.mjs';
+import { cancelRun, diffRunReports, readRunReport, startProjectScan, startUrlAudit } from '../src/engine.mjs';
+import { createT, detectLang } from '../src/i18n/index.mjs';
+import { SEVERITIES } from '../src/issues.mjs';
+import { exportFiles, resolveExportDir } from '../src/readonlyGuard.mjs';
+import { formatMarkdownSummaryLocalized } from '../src/reporters/index.mjs';
+import {
+  cleanRuns,
+  getHome,
+  getRun,
+  listRuns,
+  readConfig,
+  resolveArtifact,
+  runDir,
+} from '../src/workspace.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const TOOL_ROOT = path.resolve(__dirname, '..');
+const TOOL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const VALID_AGENT_LOOPS = new Set(['claude', 'codex', 'vscode']);
+const EXIT = Object.freeze({ PASS: 0, ISSUES: 1, ERROR: 2 });
 
-const INIT_FILE_MAP = [
-  {
-    src: path.join('scripts', 'check-test-integrity.mjs'),
-    dest: path.join('scripts', 'check-test-integrity.mjs'),
-    executable: true,
-  },
-  {
-    src: path.join('scripts', 'playwright-diagnose.mjs'),
-    dest: path.join('scripts', 'playwright-diagnose.mjs'),
-    executable: true,
-  },
-  {
-    src: path.join('templates', 'pre-commit'),
-    dest: path.join('.githooks', 'pre-commit'),
-    executable: true,
-  },
-  {
-    src: path.join('templates', 'ACCEPTANCE_TEMPLATE.md'),
-    dest: path.join('docs', 'ACCEPTANCE_TEMPLATE.md'),
-    executable: false,
-  },
-  {
-    src: path.join('templates', 'e2e-fixtures.ts'),
-    dest: path.join('e2e', 'fixtures.ts'),
-    executable: false,
-  },
-];
+const VALUE_FLAGS = new Set([
+  'lang',
+  'config',
+  'max-pages',
+  'timeout',
+  'sitemap',
+  'urls',
+  'diff',
+  'fail-on',
+  'out',
+  'limit',
+  'status',
+  'type',
+  'older-than',
+  'keep',
+  'port',
+  'base',
+  'message',
+]);
+const BOOL_FLAGS = new Set(['json', 'all', 'no-integrity', 'help', 'staged', 'step-summary']);
+const ALLOWED_FAIL_ON = [...VALID_FAIL_ON, ...VALID_THRESHOLD_SEVERITIES];
+
+class UsageError extends Error {
+  constructor(key, vars) {
+    super(key);
+    this.key = key;
+    this.vars = vars;
+  }
+}
+
+function parseArgs(argv) {
+  const flags = {};
+  const positionals = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '-h') {
+      flags.help = true;
+    } else if (arg === '-m') {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) {
+        throw new UsageError('cli.errors.missingValue', { flag: '-m' });
+      }
+      flags.message = value;
+      i += 1;
+    } else if (arg === '--') {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    } else if (arg.startsWith('--')) {
+      const eq = arg.indexOf('=');
+      const name = arg.slice(2, eq === -1 ? undefined : eq);
+      if (VALUE_FLAGS.has(name)) {
+        const value = eq === -1 ? argv[i + 1] : arg.slice(eq + 1);
+        if (value === undefined || (eq === -1 && value.startsWith('--'))) {
+          throw new UsageError('cli.errors.missingValue', { flag: `--${name}` });
+        }
+        flags[name] = value;
+        if (eq === -1) i += 1;
+      } else if (BOOL_FLAGS.has(name)) {
+        flags[name] = true;
+      } else {
+        throw new UsageError('cli.errors.unknownFlag', { flag: arg });
+      }
+    } else {
+      positionals.push(arg);
+    }
+  }
+  return { flags, positionals };
+}
+
+/** Split leading global flags (`--lang x`, `--json`, `-h`) from the command. */
+function splitCommand(argv) {
+  const lead = [];
+  let i = 0;
+  while (i < argv.length && argv[i].startsWith('-')) {
+    const arg = argv[i];
+    if ((VALUE_FLAGS.has(arg.slice(2)) && !arg.includes('=')) || arg === '-m') {
+      lead.push(arg, argv[i + 1]);
+      i += 2;
+    } else {
+      lead.push(arg);
+      i += 1;
+    }
+  }
+  return { command: argv[i], rest: [...lead.filter((v) => v !== undefined), ...argv.slice(i + 1)] };
+}
+
+function intFlag(flags, name, { min = 0 } = {}) {
+  if (flags[name] === undefined) return undefined;
+  const n = Number(flags[name]);
+  if (!Number.isInteger(n) || n < min) throw new UsageError('cli.errors.invalidNumber', { flag: `--${name}`, value: flags[name] });
+  return n;
+}
+
+function safeConfig() {
+  try {
+    return readConfig();
+  } catch {
+    return null;
+  }
+}
 
 function isHttpUrl(value) {
   return typeof value === 'string' && /^https?:\/\//i.test(value.trim());
 }
 
-function formatBadge(ok) {
-  return ok ? '✅ PASS' : '❌ FAIL';
+function out(text = '') {
+  process.stdout.write(`${text}\n`);
 }
 
-function printHelp() {
-  const text = `
-Front Test — 開箱即用前端自動測試引擎與可視化驗收 CLI
-Standalone Zero-Config Frontend Auto-Testing Engine & CLI
-
-用法 / Usage:
-  front-test <command> [options]
-
-核心指令 / Core Commands:
-  run <url-or-dir> [--out <dir>] [--max-pages <n>] [--with-tests]
-      一鍵自動測試！
-      - 若輸入 http(s):// 網址：自動啟動 Playwright Chromium 健檢（HTTP < 400、零 pageerror、零 console.error、零 5xx/requestfailed、零破圖、桌機 1280×800 & 手機 390×844 零橫向溢出、WCAG A11y 與雙端截圖）。
-      - 若輸入本機資料夾：自動執行 0 Token 靜態規劃（產出驗收條件與 Playwright 測試碼）＋防作弊守門檢查（加 --with-tests 可一併執行專案測試腳本）。
-
-  plan [targetDir] [--out <dir>] [--agents=claude|codex|vscode]
-      0 Token 靜態掃描專案（框架／路由／表單／API），免人工撰寫驗收條件，自動產出 front-test.plan.md 與 front-test.generated.spec.ts。
-      若指定 --agents，將同步銜接 Playwright 1.56+ 官方 AI Test Agents（npx playwright init-agents --loop=<target>）。
-
-  ui [targetDir]
-      啟動 Front Test 可視化中控台（預設 http://127.0.0.1:4180），貼上網址或專案路徑即可一鍵自動測試。
-      （dashboard [targetDir] 為相容別名 / alias of dashboard [targetDir]）
-
-其他指令 / Additional Commands:
-  dashboard [targetDir]
-      啟動 Front Test 統一測試與驗收中控台（預設 http://127.0.0.1:4180），並鎖定目標專案。
-
-  init <targetDir> [--force]
-      一鍵將 Front Test 接入外部前端專案（複製防作弊腳本、診斷限額、pre-commit、驗收單範本與 Playwright 守門 Fixture）。
-
-  check [targetDir]
-      對目標專案執行完整測試防作弊檢查（check-test-integrity.mjs --all）。
-
-  diagnose [...args]
-      轉發參數至瀏覽器卡關診斷限額包裝器（scripts/playwright-diagnose.mjs）。
-
-  report [targetDir] [...args]
-      對目標專案產出統一驗收報告 Markdown（scripts/generate-acceptance-report.mjs）。
-
-  --help, -h
-      顯示本說明訊息 / Show this help message.
-
-範例 / Examples:
-  front-test run http://localhost:3000
-  front-test run https://example.com --max-pages 5 --out ./audit-out
-  front-test run ./your-app
-  front-test plan ./your-app --agents=claude
-  front-test ui ./your-app
-  front-test init ./your-app
-  front-test check ./your-app
-`.trimStart();
-
-  process.stdout.write(text);
+function err(text = '') {
+  process.stderr.write(`${text}\n`);
 }
 
-function resolveExistingDirectory(rawDir) {
-  const targetDir = path.resolve(process.cwd(), rawDir || '.');
-  if (!fs.existsSync(targetDir)) {
-    console.error(`[front-test] 錯誤：目標目錄不存在 / Target directory does not exist: ${targetDir}`);
-    process.exit(1);
-  }
-  const stat = fs.statSync(targetDir);
-  if (!stat.isDirectory()) {
-    console.error(`[front-test] 錯誤：目標路徑不是目錄 / Target path is not a directory: ${targetDir}`);
-    process.exit(1);
-  }
-  return targetDir;
+function formatDuration(ms) {
+  if (!Number.isFinite(ms)) return '-';
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
-function printPlanSummary(plan) {
-  console.log('');
-  console.log('=== Front Test 0-Token 自動規劃摘要 / Static Plan Summary ===');
-  console.log(`專案目錄 / Project   : ${plan.projectDir}`);
-  console.log(`偵測框架 / Framework : ${plan.framework}`);
-  console.log(`套件管理 / Pkg Mgr   : ${plan.packageManager}`);
-  console.log(`掃描檔案 / Files     : ${plan.scannedFilesCount}`);
-  console.log(`偵測路由 / Routes    : ${plan.routes.length} (${plan.routes.slice(0, 8).join(', ')}${plan.routes.length > 8 ? ', ...' : ''})`);
-  console.log(
-    `互動元素 / UI        : ${plan.interactiveElements.forms} forms, ${plan.interactiveElements.buttons} buttons, ${plan.interactiveElements.testIds.length} data-testid, ${plan.interactiveElements.ariaLabels.length} aria-label`,
-  );
-  console.log(`偵測 API / APIs      : ${plan.apiEndpoints.length}`);
-  if (plan.files.planPath) {
-    console.log(`驗收計畫 / Plan MD   : ${plan.files.planPath}`);
-  }
-  if (plan.files.specPath) {
-    console.log(`測試程式 / Spec TS   : ${plan.files.specPath}`);
-  }
-  console.log('');
+function statusExit(status) {
+  if (status === 'passed') return EXIT.PASS;
+  if (status === 'failed') return EXIT.ISSUES;
+  return EXIT.ERROR;
 }
 
-function printUrlAuditSummary(result) {
-  console.log('');
-  console.log('=== Front Test 即時網址健檢報告 / Live URL Audit Report ===');
-  console.log(`整體結果 / Overall   : ${formatBadge(result.ok)}`);
-  console.log(`目標網址 / Target    : ${result.url}`);
-  console.log(`耗時 / Duration      : ${result.durationMs} ms`);
-  console.log(`掃描頁數 / Pages     : ${result.summary.passedPages}/${result.summary.totalPages} passed`);
-  console.log('');
-
-  for (const page of result.pages) {
-    console.log(`${formatBadge(page.ok)}  ${page.url}  (HTTP ${page.status ?? 'ERR'})`);
-    console.log(
-      `   HTTP < 400: ${formatBadge(page.checks.httpStatus)} | pageerror: ${page.pageErrors.length} | console.error: ${page.consoleErrors.length} | 5xx: ${page.serverErrors.length} | reqFail: ${page.requestFailed.length}`,
-    );
-    console.log(
-      `   Broken imgs: ${page.brokenImages.length} | Desktop overflow: ${page.overflow.desktop.hasOverflow ? '❌ YES' : '✅ NO'} | Mobile overflow: ${page.overflow.mobile.hasOverflow ? '❌ YES' : '✅ NO'} | A11y violations: ${page.a11yViolations.length}`,
-    );
-    if (page.navigationError) {
-      console.log(`   Navigation error: ${page.navigationError}`);
-    }
-    if (page.pageErrors.length > 0) {
-      console.log(`   Page errors: ${page.pageErrors.slice(0, 3).join(' | ')}`);
-    }
-    if (page.consoleErrors.length > 0) {
-      console.log(`   Console errors: ${page.consoleErrors.slice(0, 3).join(' | ')}`);
-    }
-    if (page.serverErrors.length > 0) {
-      console.log(`   Server 5xx: ${page.serverErrors.slice(0, 3).join(' | ')}`);
-    }
-    if (page.brokenImages.length > 0) {
-      console.log(`   Broken images: ${page.brokenImages.slice(0, 3).join(' | ')}`);
-    }
-  }
-
-  console.log('');
-  console.log(`JSON 報告 / Report   : ${result.reportPath}`);
-  if (result.screenshots.desktop) {
-    console.log(`桌機截圖 / Desktop   : ${result.screenshots.desktop}`);
-  }
-  if (result.screenshots.mobile) {
-    console.log(`手機截圖 / Mobile    : ${result.screenshots.mobile}`);
-  }
-  console.log('');
+function severityLine(t, bySeverity = {}) {
+  return SEVERITIES.map((s) => `${t(`severity.${s}`)} ${bySeverity[s] || 0}`).join(' · ');
 }
 
-async function handleRun(args) {
-  let target = null;
-  let outDir = undefined;
-  let maxPages = undefined;
-  let withTests = false;
+/* ------------------------------------------------------------------ */
+/* run / plan                                                          */
+/* ------------------------------------------------------------------ */
 
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    if (arg === '--help' || arg === '-h') {
-      printHelp();
-      process.exit(0);
-    } else if (arg === '--out') {
-      outDir = args[i + 1];
-      i += 1;
-    } else if (arg.startsWith('--out=')) {
-      outDir = arg.slice('--out='.length);
-    } else if (arg === '--max-pages') {
-      maxPages = Number(args[i + 1]);
-      i += 1;
-    } else if (arg.startsWith('--max-pages=')) {
-      maxPages = Number(arg.slice('--max-pages='.length));
-    } else if (arg === '--with-tests') {
-      withTests = true;
-    } else if (!arg.startsWith('-') && target === null) {
-      target = arg;
+function printIssues(t, issues, limit = 10) {
+  if (!issues || issues.length === 0) {
+    out(`  ${t('cli.run.noIssues')}`);
+    return;
+  }
+  for (const issue of issues.slice(0, limit)) {
+    const where = [issue.page, issue.viewport ? t(`viewport.${issue.viewport}`) : null].filter(Boolean).join(' · ');
+    out(`  [${t(`severity.${issue.severity}`)}] ${issue.message}${where ? `  (${where})` : ''}`);
+    if (issue.evidence) out(`      ${t('report.evidence')}: ${issue.evidence.split('\n')[0].slice(0, 160)}`);
+    if (issue.suggestion) out(`      ${t('report.suggestion')}: ${issue.suggestion}`);
+  }
+  if (issues.length > limit) out(`  ${t('cli.run.moreIssues', { count: issues.length - limit })}`);
+}
+
+function printRunResult(t, run, report) {
+  out('');
+  out(t('cli.run.heading'));
+  out(`  ${t('report.runId')}: ${run.id}`);
+  out(`  ${t('report.target')}: ${run.target}`);
+  out(`  ${t('report.status')}: ${t(`status.${run.status}`)}`);
+  out(`  ${t('report.duration')}: ${formatDuration(run.durationMs)}`);
+  if (run.status === 'error') {
+    out(`  ${t('cli.run.errorLabel')}: ${run.error?.message || '-'}`);
+    return;
+  }
+  if (!report) return;
+  const summary = report.summary;
+  if (run.type === 'url') {
+    out(`  ${t('report.pages')}: ${summary.pagesPassed}/${summary.pagesTotal}`);
+  } else {
+    out(`  ${t('report.framework')}: ${summary.framework} · ${t('report.routes')}: ${summary.routes} · APIs: ${summary.apis}`);
+  }
+  out(`  ${t('report.issues')}: ${summary.totalIssues} (${severityLine(t, summary.bySeverity)})`);
+  if (report.diff && report.diff.summary) {
+    out(`  ${t('report.diffAgainst')}: ${report.diff.baseRunId} — ${t('cli.diff.counts', report.diff.summary)}`);
+  }
+  out('');
+  printIssues(t, report.issues);
+  out('');
+  const dir = runDir(run.id);
+  out(t('cli.run.reports'));
+  out(`  HTML:  ${path.join(dir, 'report.html')}`);
+  out(`  JSON:  ${path.join(dir, 'report.json')}`);
+  out(`  JUnit: ${path.join(dir, 'report.junit.xml')}`);
+  out(`  SARIF: ${path.join(dir, 'report.sarif.json')}`);
+  if (run.type === 'project') {
+    out(`  ${t('cli.plan.planFile')}: ${path.join(dir, 'plan.md')}`);
+    out(`  ${t('cli.plan.specFile')}: ${path.join(dir, 'generated.spec.ts')}`);
+    out(`  ${t('cli.plan.copyHint')}`);
+  }
+  out(`  ${t('cli.run.reportOnly')}`);
+}
+
+async function executeRun(t, lang, flags, target, { planOnly = false } = {}) {
+  if (!target) throw new UsageError('cli.errors.runTargetRequired');
+
+  const url = isHttpUrl(target);
+  if (planOnly && url) throw new UsageError('cli.errors.planNeedsDir');
+  let projectDir = null;
+  if (!url) {
+    projectDir = path.resolve(process.cwd(), target);
+    if (!fs.existsSync(projectDir) || !fs.statSync(projectDir).isDirectory()) {
+      throw new UsageError('cli.errors.targetNotFound', { target: projectDir });
+    }
+  }
+  const exportDir = flags.out ? resolveExportDir(path.resolve(process.cwd(), flags.out), projectDir) : null;
+  const maxPages = intFlag(flags, 'max-pages', { min: 1 });
+  const timeoutMs = intFlag(flags, 'timeout', { min: 1 });
+  if (flags['fail-on'] !== undefined && !ALLOWED_FAIL_ON.includes(flags['fail-on'])) {
+    throw new UsageError('cli.errors.invalidFailOn', { value: flags['fail-on'], allowed: ALLOWED_FAIL_ON.join('|') });
+  }
+
+  const onEvent = flags.json
+    ? undefined
+    : (event) => {
+        if (event.type === 'progress' && event.message) err(`  … ${event.message}`);
+        if (event.type === 'state' && event.status === 'running') err(t('cli.run.started', { id: event.runId }));
+      };
+
+  const started = url
+    ? startUrlAudit(target, {
+        lang,
+        maxPages,
+        timeoutMs,
+        failOn: flags['fail-on'],
+        configPath: flags.config ?? null,
+        cwd: process.cwd(),
+        sitemap: flags.sitemap ?? null,
+        urlsFile: flags.urls ?? null,
+        diffAgainst: flags.diff ?? null,
+        onEvent,
+      })
+    : startProjectScan(projectDir, {
+        lang,
+        failOn: flags['fail-on'],
+        configPath: flags.config ?? null,
+        diffAgainst: flags.diff ?? null,
+        integrity: planOnly ? false : !flags['no-integrity'],
+        onEvent,
+      });
+
+  const onSigint = () => {
+    err(t('cli.run.cancelling'));
+    cancelRun(started.runId);
+  };
+  process.once('SIGINT', onSigint);
+  const run = await started.done;
+  process.removeListener('SIGINT', onSigint);
+
+  const report = readRunReport(run.id);
+  let exported = [];
+  if (exportDir && run.status !== 'error' && run.status !== 'cancelled') {
+    const files = (run.artifacts || []).map((a) => ({ absPath: resolveArtifact(run.id, a.path), relPath: a.path }));
+    exported = exportFiles(exportDir, files, projectDir);
+  }
+
+  let stepSummaryWritten = false;
+  if (flags['step-summary'] && report && process.env.GITHUB_STEP_SUMMARY) {
+    const summaryPath = path.resolve(process.env.GITHUB_STEP_SUMMARY);
+    const md = await formatMarkdownSummaryLocalized(report, { lang });
+    fs.appendFileSync(summaryPath, `${md}\n`, 'utf8');
+    stepSummaryWritten = true;
+  }
+
+  if (flags.json) {
+    out(JSON.stringify({ run, report, exported, stepSummaryWritten }, null, 2));
+  } else {
+    printRunResult(t, run, report);
+    if (exportDir) out(`  ${t('cli.run.exported', { count: exported.length, dir: exportDir })}`);
+    if (stepSummaryWritten) out(`  ${t('cli.run.stepSummaryWritten')}`);
+  }
+  return statusExit(run.status);
+}
+
+/* ------------------------------------------------------------------ */
+/* runs / show / diff / clean                                          */
+/* ------------------------------------------------------------------ */
+
+function commandRuns(t, flags) {
+  const limit = intFlag(flags, 'limit', { min: 1 }) ?? 20;
+  const runs = listRuns({ limit, status: flags.status, type: flags.type });
+  if (flags.json) {
+    out(JSON.stringify(runs, null, 2));
+    return EXIT.PASS;
+  }
+  if (runs.length === 0) {
+    out(t('cli.runs.empty'));
+    out(t('cli.runs.home', { home: getHome() }));
+    return EXIT.PASS;
+  }
+  out(t('cli.runs.heading', { count: runs.length, home: getHome() }));
+  for (const run of runs) {
+    const issues = run.summary
+      ? `${run.summary.totalIssues} (${SEVERITIES.map((s) => run.summary.bySeverity?.[s] || 0).join('/')})`
+      : '-';
+    out(`  ${run.id}  ${t(`status.${run.status}`).padEnd(10)} ${t(`runType.${run.type}`).padEnd(8)} ${formatDuration(run.durationMs).padStart(8)}  ${t('cli.runs.issues')}: ${issues}  ${run.target}`);
+  }
+  out(t('cli.runs.legend'));
+  return EXIT.PASS;
+}
+
+function commandShow(t, flags, id) {
+  if (!id) throw new UsageError('cli.errors.runIdRequired');
+  const run = getRun(id);
+  if (!run) throw new UsageError('cli.errors.runNotFound', { id });
+  const report = readRunReport(id);
+  if (flags.json) {
+    out(JSON.stringify({ run, report }, null, 2));
+  } else {
+    printRunResult(t, run, report);
+  }
+  return EXIT.PASS;
+}
+
+function commandDiff(t, flags, baseId, headId) {
+  if (!baseId || !headId) throw new UsageError('cli.errors.diffArgsRequired');
+  const diff = diffRunReports(baseId, headId);
+  if (flags.json) {
+    out(JSON.stringify(diff, null, 2));
+    return EXIT.PASS;
+  }
+  out('');
+  out(t('cli.diff.heading'));
+  out(`  ${t('cli.diff.baseline')}: ${diff.baseRunId} (${diff.baseTarget})`);
+  out(`  ${t('cli.diff.head')}:     ${diff.headRunId} (${diff.headTarget})`);
+  out(`  ${t('cli.diff.counts', diff.summary)}`);
+  out('');
+  if (diff.new.length === 0 && diff.fixed.length === 0) {
+    out(`  ${t('cli.diff.noChanges')}`);
+    return EXIT.PASS;
+  }
+  if (diff.new.length > 0) {
+    out(t('cli.diff.newSection', { count: diff.new.length }));
+    printIssues(t, diff.new, 20);
+    out('');
+  }
+  if (diff.fixed.length > 0) {
+    out(t('cli.diff.fixedSection', { count: diff.fixed.length }));
+    printIssues(t, diff.fixed, 20);
+  }
+  return EXIT.PASS;
+}
+
+function commandClean(t, flags) {
+  const options = {};
+  if (flags.all) options.all = true;
+  const older = intFlag(flags, 'older-than', { min: 0 });
+  if (older !== undefined) options.olderThanDays = older;
+  const keep = intFlag(flags, 'keep', { min: 0 });
+  if (keep !== undefined) options.keep = keep;
+  const result = cleanRuns(options);
+  if (flags.json) out(JSON.stringify(result, null, 2));
+  else out(t('cli.clean.result', { deleted: result.deleted.length, kept: result.kept }));
+  return EXIT.PASS;
+}
+
+/* ------------------------------------------------------------------ */
+/* chat (optional, off-by-default, read-only BYOK AI assistant)        */
+/* ------------------------------------------------------------------ */
+
+async function commandChat(t, flags, lang, runId) {
+  if (runId && !getRun(runId)) {
+    throw new UsageError('cli.errors.runNotFound', { id: runId });
+  }
+  const status = await getAssistantStatus();
+  if (!status.enabled) {
+    if (flags.json) {
+      out(JSON.stringify({ enabled: false, status, guide: t('cli.chat.disabledGuide') }, null, 2));
     } else {
-      console.error(`[front-test] 未知參數 / Unknown argument: ${arg}`);
-      process.exit(1);
+      out(t('cli.chat.disabledHeading'));
+      out(t('cli.chat.disabledReason', { reason: status.reason || 'disabled' }));
+      out('');
+      out(t('cli.chat.disabledGuide'));
+    }
+    return EXIT.PASS;
+  }
+
+  const assistant = createAssistant();
+  const history = [];
+
+  if (flags.message) {
+    history.push({ role: 'user', content: flags.message });
+    const res = await assistant.chat({ messages: history, runId, lang });
+    if (flags.json) {
+      out(JSON.stringify(res, null, 2));
+    } else {
+      out(res.reply);
+      if (res.toolCalls.length > 0) {
+        err(t('cli.chat.toolsUsed', { tools: res.toolCalls.map((c) => c.name).join(', ') }));
+      }
+      err(
+        t('cli.chat.usage', {
+          total: res.usage.totalTokens,
+          input: res.usage.inputTokens,
+          output: res.usage.outputTokens,
+          session: res.usage.sessionTokens,
+        }),
+      );
+    }
+    return EXIT.PASS;
+  }
+
+  out(t('cli.chat.ready', { provider: status.provider, model: status.model }));
+  if (runId) {
+    const sum = await assistant.summary(runId);
+    if (sum) {
+      out(t('cli.chat.focusRun', { runId, status: t(`status.${sum.status}`), totalIssues: sum.summary?.totalIssues ?? 0 }));
     }
   }
+  out(t('cli.chat.promptHint'));
 
-  if (!target) {
-    target = '.';
-  }
-
-  // Mode A: Live URL audit
-  if (isHttpUrl(target)) {
-    console.log(`[front-test] 正在執行即時網址健檢 / Auditing URL: ${target}`);
-    try {
-      const result = await runUrlAudit(target, { outDir, maxPages });
-      printUrlAuditSummary(result);
-      process.exit(result.ok ? 0 : 1);
-    } catch (err) {
-      console.error(`[front-test] 網址健檢失敗 / URL audit failed: ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(1);
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    for (;;) {
+      let line;
+      try {
+        line = await rl.question('> ');
+      } catch {
+        break;
+      }
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      if (trimmed === 'exit' || trimmed === 'quit' || trimmed === '/exit') break;
+      history.push({ role: 'user', content: trimmed });
+      const res = await assistant.chat({ messages: history, runId, lang });
+      history.push({ role: 'assistant', content: res.reply });
+      out('');
+      out(res.reply);
+      if (res.toolCalls.length > 0) {
+        err(`  (${t('cli.chat.toolsUsed', { tools: res.toolCalls.map((c) => c.name).join(', ') })})`);
+      }
+      err(
+        `  (${t('cli.chat.usage', {
+          total: res.usage.totalTokens,
+          input: res.usage.inputTokens,
+          output: res.usage.outputTokens,
+          session: res.usage.sessionTokens,
+        })})`,
+      );
+      out('');
     }
+  } finally {
+    rl.close();
   }
+  return EXIT.PASS;
+}
 
-  // Mode B: Local project directory auto-plan + integrity guard (+ optional project unit tests)
-  const targetDir = resolveExistingDirectory(target);
-  console.log(`[front-test] 正在執行本機專案自動規劃與守門檢查 / Running project audit: ${targetDir}`);
+/* ------------------------------------------------------------------ */
+/* check / diagnose / ui                                               */
+/* ------------------------------------------------------------------ */
 
-  const plan = planProject(targetDir, { outDir, write: true });
-  printPlanSummary(plan);
-
-  const localScript = path.join(targetDir, 'scripts', 'check-test-integrity.mjs');
-  const scriptPath = fs.existsSync(localScript)
-    ? localScript
-    : path.join(TOOL_ROOT, 'scripts', 'check-test-integrity.mjs');
-
-  console.log('[front-test] 執行防作弊守門檢查 / Running test integrity guard...');
-  const checkRes = spawnSync(process.execPath, [scriptPath, '--all'], {
+function commandCheck(t, flags, dir) {
+  const targetDir = path.resolve(process.cwd(), dir || '.');
+  if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
+    throw new UsageError('cli.errors.targetNotFound', { target: targetDir });
+  }
+  const args = flags.staged ? ['--staged'] : flags.base ? ['--base', flags.base] : ['--all'];
+  const env = { ...process.env };
+  delete env.GITHUB_STEP_SUMMARY; // keep the scan strictly read-only
+  err(t('cli.check.readOnly', { dir: targetDir }));
+  const res = spawnSync(process.execPath, [path.join(TOOL_ROOT, 'scripts', 'check-test-integrity.mjs'), ...args], {
     cwd: targetDir,
     stdio: 'inherit',
+    env,
   });
-  const integrityOk = checkRes.status === 0;
-
-  let projectTestOk = true;
-  let projectTestRan = false;
-  if (withTests && plan.scripts.test) {
-    projectTestRan = true;
-    const pmCmd =
-      process.platform === 'win32'
-        ? `${plan.packageManager}.cmd`
-        : plan.packageManager;
-    console.log(`[front-test] 執行專案測試腳本 / Running ${plan.packageManager} run ${plan.scripts.test}...`);
-    const testRes = spawnSync(pmCmd, ['run', plan.scripts.test], {
-      cwd: targetDir,
-      stdio: 'inherit',
-    });
-    projectTestOk = testRes.status === 0;
+  if (res.error) {
+    err(t('cli.errors.spawnFailed', { message: res.error.message }));
+    return EXIT.ERROR;
   }
-
-  console.log('');
-  console.log('=== Front Test 本機專案執行總結 / Project Run Summary ===');
-  console.log(`自動規劃與產碼 / Plan & Spec : ✅ PASS (${plan.routes.length} routes)`);
-  console.log(`防作弊守門 / Integrity Guard : ${formatBadge(integrityOk)}`);
-  if (projectTestRan) {
-    console.log(`專案測試 / Project Tests     : ${formatBadge(projectTestOk)} (${plan.scripts.test})`);
-  } else if (plan.scripts.test) {
-    console.log(`專案測試 / Project Tests     : ℹ️  偵測到 \`${plan.scripts.test}\`（加上 --with-tests 可一併執行）`);
-  }
-  console.log('');
-
-  process.exit(integrityOk && projectTestOk ? 0 : 1);
+  if (res.status === 0) return EXIT.PASS;
+  if (res.status === 1) return EXIT.ISSUES;
+  return EXIT.ERROR;
 }
 
-function handlePlan(args) {
-  let rawTargetDir = '.';
-  let outDir = undefined;
-  let agentsLoop = null;
-  let targetAssigned = false;
-
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    if (arg === '--help' || arg === '-h') {
-      printHelp();
-      process.exit(0);
-    } else if (arg === '--out') {
-      outDir = args[i + 1];
-      i += 1;
-    } else if (arg.startsWith('--out=')) {
-      outDir = arg.slice('--out='.length);
-    } else if (arg === '--agents') {
-      agentsLoop = args[i + 1] || '';
-      i += 1;
-    } else if (arg.startsWith('--agents=')) {
-      agentsLoop = arg.slice('--agents='.length);
-    } else if (!arg.startsWith('-') && !targetAssigned) {
-      rawTargetDir = arg;
-      targetAssigned = true;
-    } else {
-      console.error(`[front-test] 未知參數 / Unknown argument: ${arg}`);
-      process.exit(1);
-    }
-  }
-
-  if (agentsLoop !== null && !VALID_AGENT_LOOPS.has(agentsLoop)) {
-    console.error(
-      `[front-test] 不支援的 --agents 目標：${agentsLoop}（僅支援 claude | codex | vscode）`,
-    );
-    process.exit(1);
-  }
-
-  const targetDir = resolveExistingDirectory(rawTargetDir);
-  const plan = planProject(targetDir, { outDir, write: true });
-  printPlanSummary(plan);
-
-  if (agentsLoop) {
-    console.log(
-      `[front-test] 正在銜接 Playwright 1.56+ 官方 AI Test Agents（Planner / Generator / Healer）：npx playwright init-agents --loop=${agentsLoop}`,
-    );
-    const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-    const res = spawnSync(npxCmd, ['playwright', 'init-agents', `--loop=${agentsLoop}`], {
-      cwd: targetDir,
-      stdio: 'inherit',
-    });
-    if (res.error) {
-      console.error(`[front-test] 無法執行 npx playwright init-agents: ${res.error.message}`);
-      process.exit(1);
-    }
-    process.exit(res.status ?? 0);
-  }
-
-  process.exit(0);
-}
-
-function handleInit(args) {
-  let force = false;
-  let rawTargetDir = null;
-
-  for (const arg of args) {
-    if (arg === '--force' || arg === '-f') {
-      force = true;
-    } else if (arg === '--help' || arg === '-h') {
-      printHelp();
-      process.exit(0);
-    } else if (!arg.startsWith('-') && rawTargetDir === null) {
-      rawTargetDir = arg;
-    } else {
-      console.error(`[front-test] 未知參數 / Unknown argument: ${arg}`);
-      process.exit(1);
-    }
-  }
-
-  if (!rawTargetDir) {
-    console.error('[front-test] 用法 / Usage: front-test init <targetDir> [--force]');
-    process.exit(1);
-  }
-
-  const targetDir = path.resolve(process.cwd(), rawTargetDir);
-  fs.mkdirSync(targetDir, { recursive: true });
-
-  const copied = [];
-  const skipped = [];
-
-  for (const entry of INIT_FILE_MAP) {
-    const srcPath = path.join(TOOL_ROOT, entry.src);
-    const destPath = path.join(targetDir, entry.dest);
-
-    if (!fs.existsSync(srcPath)) {
-      console.error(`[front-test] 找不到來源範本檔案 / Missing source template: ${srcPath}`);
-      process.exit(1);
-    }
-
-    if (fs.existsSync(destPath) && !force) {
-      skipped.push(entry.dest);
-      continue;
-    }
-
-    fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    fs.copyFileSync(srcPath, destPath);
-    if (entry.executable) {
-      fs.chmodSync(destPath, 0o755);
-    }
-    copied.push(entry.dest);
-  }
-
-  console.log(`[front-test] 初始化目標專案 / Initialized target project: ${targetDir}`);
-  if (copied.length > 0) {
-    console.log(`[front-test] 已複製檔案 / Copied (${copied.length}):`);
-    for (const file of copied) {
-      console.log(`  + ${file}`);
-    }
-  }
-  if (skipped.length > 0) {
-    console.log(`[front-test] 已安全跳過既有檔案（加上 --force 可覆蓋）/ Skipped existing (${skipped.length}):`);
-    for (const file of skipped) {
-      console.log(`  - ${file}`);
-    }
-  }
-
-  console.log('');
-  console.log(`下一步 1 / Next 1: cd "${rawTargetDir}" && git config core.hooksPath .githooks`);
-  console.log(`下一步 2 / Next 2: front-test dashboard "${rawTargetDir}"`);
-}
-
-function handleCheck(args) {
-  let rawTargetDir = '.';
-  const extraFlags = [];
-
-  for (const arg of args) {
-    if (arg === '--help' || arg === '-h') {
-      printHelp();
-      process.exit(0);
-    } else if (arg.startsWith('-')) {
-      extraFlags.push(arg);
-    } else if (rawTargetDir === '.') {
-      rawTargetDir = arg;
-    } else {
-      extraFlags.push(arg);
-    }
-  }
-
-  const targetDir = resolveExistingDirectory(rawTargetDir);
-  const localScript = path.join(targetDir, 'scripts', 'check-test-integrity.mjs');
-  const scriptPath = fs.existsSync(localScript)
-    ? localScript
-    : path.join(TOOL_ROOT, 'scripts', 'check-test-integrity.mjs');
-  const scriptArgs = extraFlags.length > 0 ? extraFlags : ['--all'];
-
-  const res = spawnSync(process.execPath, [scriptPath, ...scriptArgs], {
-    cwd: targetDir,
+function commandDiagnose(t, rawArgs) {
+  const res = spawnSync(process.execPath, [path.join(TOOL_ROOT, 'scripts', 'playwright-diagnose.mjs'), ...rawArgs], {
     stdio: 'inherit',
   });
-
   if (res.error) {
-    console.error(`[front-test] 執行失敗 / Failed to run check: ${res.error.message}`);
-    process.exit(1);
+    err(t('cli.errors.spawnFailed', { message: res.error.message }));
+    return EXIT.ERROR;
   }
-  process.exit(res.status ?? 1);
+  return res.status ?? EXIT.ERROR;
 }
 
-function handleDiagnose(args) {
-  const scriptPath = path.join(TOOL_ROOT, 'scripts', 'playwright-diagnose.mjs');
-  const res = spawnSync(process.execPath, [scriptPath, ...args], {
-    cwd: process.cwd(),
-    stdio: 'inherit',
-  });
-
-  if (res.error) {
-    console.error(`[front-test] 執行失敗 / Failed to run diagnose: ${res.error.message}`);
-    process.exit(1);
+function commandUi(t, flags, lang) {
+  const dashboardDir = path.join(TOOL_ROOT, 'apps', 'dashboard');
+  if (!fs.existsSync(path.join(dashboardDir, 'package.json'))) {
+    throw new UsageError('cli.errors.uiMissing');
   }
-  process.exit(res.status ?? 1);
-}
-
-function handleReport(args) {
-  let rawTargetDir = '.';
-  const extraArgs = [];
-  let targetAssigned = false;
-
-  for (const arg of args) {
-    if (arg === '--help' || arg === '-h') {
-      printHelp();
-      process.exit(0);
-    } else if (!arg.startsWith('-') && !targetAssigned) {
-      rawTargetDir = arg;
-      targetAssigned = true;
-    } else {
-      extraArgs.push(arg);
-    }
-  }
-
-  const targetDir = resolveExistingDirectory(rawTargetDir);
-  const scriptPath = path.join(TOOL_ROOT, 'scripts', 'generate-acceptance-report.mjs');
-  const res = spawnSync(process.execPath, [scriptPath, ...extraArgs], {
-    cwd: targetDir,
-    stdio: 'inherit',
-  });
-
-  if (res.error) {
-    console.error(`[front-test] 執行失敗 / Failed to run report: ${res.error.message}`);
-    process.exit(1);
-  }
-  process.exit(res.status ?? 1);
-}
-
-function handleDashboard(args) {
-  let rawTargetDir = '.';
-  for (const arg of args) {
-    if (arg === '--help' || arg === '-h') {
-      printHelp();
-      process.exit(0);
-    } else if (!arg.startsWith('-')) {
-      rawTargetDir = arg;
-      break;
-    }
-  }
-
-  const targetDir = resolveExistingDirectory(rawTargetDir);
-  const port = process.env.DASHBOARD_PORT || '4180';
-  console.log(`[front-test] 正在啟動中控台（http://127.0.0.1:${port}），目標專案：${targetDir}`);
-
+  const port = intFlag(flags, 'port', { min: 1 }) ?? Number(process.env.DASHBOARD_PORT || 4180);
+  out(t('cli.ui.starting', { url: `http://127.0.0.1:${port}`, home: getHome() }));
   const pnpmCmd = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
   const res = spawnSync(pnpmCmd, ['--filter', '@front-test/dashboard', 'start'], {
     cwd: TOOL_ROOT,
     stdio: 'inherit',
-    env: {
-      ...process.env,
-      DASHBOARD_PROJECT_DIR: targetDir,
-    },
+    env: { ...process.env, DASHBOARD_PORT: String(port), FRONT_TEST_LANG: lang },
   });
-
   if (res.error) {
-    console.error(`[front-test] 無法啟動中控台 / Failed to launch dashboard: ${res.error.message}`);
-    process.exit(1);
+    err(t('cli.errors.spawnFailed', { message: res.error.message }));
+    return EXIT.ERROR;
   }
-  process.exit(res.status ?? 0);
+  return res.status ?? EXIT.PASS;
 }
 
-async function main() {
-  const argv = process.argv.slice(2);
-  const command = argv[0];
-  const rest = argv.slice(1);
+/* ------------------------------------------------------------------ */
+/* main                                                                */
+/* ------------------------------------------------------------------ */
 
-  if (!command || command === '--help' || command === '-h' || command === 'help') {
-    printHelp();
-    process.exit(0);
+function preScanLang(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--') break;
+    if (argv[i] === '--lang') return argv[i + 1];
+    if (argv[i].startsWith('--lang=')) return argv[i].slice('--lang='.length);
   }
+  return undefined;
+}
 
-  switch (command) {
-    case 'run':
-      await handleRun(rest);
-      break;
-    case 'plan':
-      handlePlan(rest);
-      break;
-    case 'ui':
-    case 'dashboard':
-      handleDashboard(rest);
-      break;
-    case 'init':
-      handleInit(rest);
-      break;
-    case 'check':
-      handleCheck(rest);
-      break;
-    case 'diagnose':
-      handleDiagnose(rest);
-      break;
-    case 'report':
-      handleReport(rest);
-      break;
-    default:
-      console.error(`[front-test] 未知指令 / Unknown command: ${command}`);
-      console.error('執行 `front-test --help` 查看可用指令 / Run `front-test --help` for usage.');
-      process.exit(1);
+async function main(argv) {
+  const lang = detectLang({ flag: preScanLang(argv), config: safeConfig() });
+  const t = createT(lang);
+  const { command, rest } = splitCommand(argv);
+
+  if (command === 'diagnose') return commandDiagnose(t, rest);
+
+  try {
+    const { flags, positionals } = parseArgs(rest);
+    if (!command || command === 'help' || flags.help) {
+      out(t('cli.help'));
+      return EXIT.PASS;
+    }
+    switch (command) {
+      case 'run':
+        return await executeRun(t, lang, flags, positionals[0]);
+      case 'plan':
+      case 'scan':
+        return await executeRun(t, lang, flags, positionals[0] ?? '.', { planOnly: true });
+      case 'runs':
+        return commandRuns(t, flags);
+      case 'show':
+        return commandShow(t, flags, positionals[0]);
+      case 'diff':
+        return commandDiff(t, flags, positionals[0], positionals[1]);
+      case 'clean':
+        return commandClean(t, flags);
+      case 'chat':
+        return await commandChat(t, flags, lang, positionals[0]);
+      case 'check':
+        return commandCheck(t, flags, positionals[0]);
+      case 'ui':
+      case 'dashboard':
+        return commandUi(t, flags, lang);
+      default:
+        throw new UsageError('cli.errors.unknownCommand', { command });
+    }
+  } catch (error) {
+    if (error instanceof UsageError) {
+      err(`[front-test] ${t(error.key, error.vars)}`);
+      if (error.key === 'cli.errors.unknownCommand' || error.key === 'cli.errors.unknownFlag') err(t('cli.errors.seeHelp'));
+      return EXIT.ERROR;
+    }
+    const code = error?.code;
+    if (code === 'EINSIDETARGET') err(`[front-test] ${t('cli.errors.insideTarget', { message: error.message })}`);
+    else if (code === 'EINVALIDURL') err(`[front-test] ${t('cli.errors.invalidUrl', { message: error.message })}`);
+    else if (code === 'ECONFIGNOTFOUND' || code === 'ECONFIGINVALID' || code === 'ECONFIGREAD') {
+      err(`[front-test] ${t('cli.errors.configError', { message: error.message })}`);
+    } else if (code === 'ENORUN') err(`[front-test] ${t('cli.errors.runNotFound', { id: error.message })}`);
+    else err(`[front-test] ${t('cli.errors.unexpected', { message: error instanceof Error ? error.message : String(error) })}`);
+    return EXIT.ERROR;
   }
 }
 
-await main();
+process.exitCode = await main(process.argv.slice(2));

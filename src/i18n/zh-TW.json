@@ -1,0 +1,239 @@
+{
+  "common": {
+    "yes": "是",
+    "no": "否"
+  },
+  "status": {
+    "queued": "排隊中",
+    "running": "執行中",
+    "passed": "通過",
+    "failed": "未通過",
+    "error": "錯誤",
+    "cancelled": "已取消"
+  },
+  "runType": {
+    "url": "網址",
+    "project": "專案"
+  },
+  "severity": {
+    "critical": "嚴重",
+    "serious": "重大",
+    "moderate": "中等",
+    "minor": "輕微"
+  },
+  "viewport": {
+    "desktop": "桌機",
+    "mobile": "手機"
+  },
+  "progress": {
+    "discover": "從 sitemap 探索網址",
+    "launch": "啟動無頭 Chromium",
+    "page": "檢查第 {index}/{total} 頁：{url}",
+    "plan": "掃描專案檔案（唯讀、0 Token）",
+    "integrity": "執行唯讀測試完整性掃描",
+    "report": "將報告寫入 Front Test 工作區"
+  },
+  "issue": {
+    "navigation": {
+      "message": "頁面載入失敗",
+      "suggestion": "確認伺服器正在執行且網址可連線；查看伺服器日誌中失敗的請求。"
+    },
+    "http": {
+      "message": "頁面回傳 HTTP {status}",
+      "suggestion": "確認該路由存在且回傳 400 以下的狀態碼；檢查路由設定、轉址與伺服器錯誤。"
+    },
+    "pageError": {
+      "message": "未捕獲的 JavaScript 錯誤",
+      "suggestion": "在瀏覽器開發者工具中重現，並從錯誤來源處理（空值檢查、非同步錯誤處理）。"
+    },
+    "consoleError": {
+      "message": "出現 console.error 紀錄",
+      "suggestion": "找出輸出此錯誤的程式路徑並修正根本問題，而不是隱藏日誌。"
+    },
+    "serverError": {
+      "message": "伺服器回應 HTTP 5xx",
+      "suggestion": "檢查此請求的後端日誌；5xx 通常代表伺服器有未處理的例外。"
+    },
+    "requestFailed": {
+      "message": "網路請求失敗",
+      "suggestion": "確認資源網址、CORS 設定，以及端點是否可連線。"
+    },
+    "brokenImage": {
+      "message": "圖片載入失敗",
+      "suggestion": "檢查圖片路徑與檔案是否已部署；可考慮為缺圖提供替代顯示。"
+    },
+    "overflow": {
+      "message": "{viewport}出現橫向溢出",
+      "suggestion": "檢查固定寬度、過長不換行文字或過寬媒體；可使用 max-width: 100%、flex-wrap 或 overflow-wrap。"
+    },
+    "a11y": {
+      "message": "無障礙：{rule} — {description}",
+      "suggestion": "請參考修正指引：{help}"
+    },
+    "integrity": {
+      "message": "測試弱化或可疑寫法：{rule}",
+      "suggestion": "移除被略過／聚焦／空白的測試與 lint/型別抑制註解，讓測試真正驗證行為。"
+    },
+    "integrityWarning": {
+      "message": "測試完整性警告（需人工檢視）",
+      "suggestion": "檢視被標記的變更，確認測試沒有為了迎合有缺陷的程式而被弱化。"
+    },
+    "noRoutes": {
+      "message": "未偵測到路由，僅會規劃「/」",
+      "suggestion": "若專案使用自訂路由，測試執行中網址時請明確列出路由。"
+    },
+    "noTestIds": {
+      "message": "互動元素未發現 data-testid 選擇器",
+      "suggestion": "可考慮為關鍵控制項加上穩定的 data-testid 或無障礙標籤，讓測試更穩健。"
+    },
+    "noTestScript": {
+      "message": "package.json 沒有測試腳本",
+      "suggestion": "可考慮加入「test」腳本，讓自動化測試能在 CI 中執行。"
+    }
+  },
+  "plan": {
+    "title": "Front Test 測試計畫（{name}）",
+    "intro": "由 Front Test 0 Token 靜態掃描自動產生，無需人工撰寫驗收條件。",
+    "reportOnly": "Front Test 僅產出報告：本計畫儲存在 Front Test 工作區，絕不寫入你的專案。需要保留的內容請自行複製。",
+    "sectionSummary": "專案偵測摘要",
+    "colItem": "項目",
+    "colResult": "偵測結果",
+    "framework": "框架",
+    "packageManager": "套件管理器",
+    "devScript": "開發腳本",
+    "testScript": "測試腳本",
+    "scannedFiles": "掃描檔案數",
+    "routes": "路由數",
+    "formsButtons": "表單／按鈕",
+    "apis": "API 端點",
+    "notDetected": "（未偵測）",
+    "sectionRoutes": "路由測試矩陣",
+    "colRoute": "路由",
+    "colChecks": "自動化檢查項目",
+    "colNote": "備註",
+    "routeChecks": "HTTP < 400、零 pageerror、零 console.error、零 5xx、1280×800 與 390×844 無橫向溢出",
+    "routeDynamic": "動態路由（需代入測試 ID）",
+    "routeStatic": "靜態路由",
+    "sectionInteractive": "互動元素與表單",
+    "formsCount": "表單（`<form>`）：**{count}** 個",
+    "buttonsCount": "按鈕（`<button>`）：**{count}** 個",
+    "noTestIds": "（未偵測到 `data-testid`，建議為關鍵控制項加上穩定選擇器）",
+    "noAriaLabels": "（未偵測到 `aria-label`）",
+    "sectionApis": "偵測到的 API 端點",
+    "noApis": "（前端程式碼中未偵測到 `/api/...` 端點）",
+    "sectionGates": "全域品質守門",
+    "gateHttp": "**HTTP 狀態**：所有可直達路由回傳 HTTP `< 400`，且無 `>= 500` 回應。",
+    "gateRuntime": "**執行期錯誤**：零未捕獲 `pageerror`、`console.error` 與 `requestfailed`。",
+    "gateLayout": "**響應式版面**：桌機（`1280×800`）與手機（`390×844`）皆滿足 `scrollWidth <= clientWidth + 2`。",
+    "gateImages": "**視覺完整性**：無破圖（`naturalWidth === 0`）。",
+    "gateA11y": "**無障礙（WCAG）**：關鍵頁面無重大無障礙違規。"
+  },
+  "report": {
+    "title": "Front Test 報告",
+    "reportOnlyNote": "僅產出報告：Front Test 未修改你的專案。所有建議僅供參考。",
+    "field": "欄位",
+    "value": "內容",
+    "runId": "執行 ID",
+    "type": "類型",
+    "target": "目標",
+    "status": "狀態",
+    "generatedAt": "產生時間",
+    "duration": "耗時",
+    "pages": "通過頁數",
+    "a11yEnabled": "無障礙掃描",
+    "framework": "框架",
+    "routes": "路由",
+    "diffAgainst": "基準比對",
+    "issuesBySeverity": "依嚴重度統計問題",
+    "total": "合計",
+    "issues": "問題",
+    "noIssues": "未發現問題。",
+    "issueId": "編號",
+    "category": "分類",
+    "page": "頁面",
+    "viewport": "視窗",
+    "evidence": "證據",
+    "suggestion": "建議",
+    "pageResults": "逐頁結果",
+    "result": "結果",
+    "screenshots": "截圖",
+    "planArtifacts": "自動產生的測試計畫",
+    "planMdDesc": "含路由矩陣與品質守門的測試計畫",
+    "specDesc": "可自行複製到你測試資料夾的 Playwright 測試檔（絕不寫入你的專案）"
+  },
+  "cli": {
+    "help": "Front Test — 只產出報告的前端測試工具（絕不修改你的專案）\n\n用法：\n  front-test <指令> [選項]\n\n指令：\n  run <網址|資料夾>       測試執行中的網站（http/https）或掃描本機專案\n  plan <資料夾>           0 Token 靜態掃描：產生測試計畫與 Playwright 測試檔（別名：scan）\n  runs                   列出執行歷史與狀態\n  show <runId>           顯示某次執行的摘要與問題\n  diff <基準> <目標>      依問題指紋比對兩次執行（新增／已修復／持續存在）\n  clean                  刪除舊的執行紀錄（預設保留最新 50 筆）\n  chat [runId]           選用唯讀 AI 測試助手（預設關閉，自備金鑰 BYOK）\n  ui                     開啟本機網頁介面（http://127.0.0.1:4180）\n  check [資料夾]          唯讀測試完整性掃描（skip/only/空測試、抑制註解）\n  diagnose [...參數]      有上限的瀏覽器診斷輔助工具\n\n選項：\n  --lang <en|zh-TW>      輸出語言（預設依 FRONT_TEST_LANG，其次為系統語系）\n  --json                 輸出機器可讀的 JSON\n  --config <檔案>         指定 front-test.config.json 路徑（唯讀）\n  --max-pages <n>        最多檢查的同源頁數（預設 3）\n  --timeout <ms>         每頁載入逾時（預設 20000）\n  --sitemap <來源>        從 sitemap.xml 網址或檔案探索頁面\n  --urls <檔案>           從換行分隔的檔案載入網址清單\n  --diff <baseRunId>     與指定基準執行比對差異\n  --fail-on <模式>        失敗策略：any|new（或嚴重度：critical|serious|moderate|minor|none）\n  --step-summary         若設有 $GITHUB_STEP_SUMMARY，寫入 CI Markdown 摘要\n  --out <資料夾>          另外複製報告檔到指定資料夾（不允許位於目標專案內）\n  --no-integrity         run <資料夾>：略過測試完整性掃描\n  runs：  --limit <n> --status <狀態> --type <url|project>\n  clean： --all | --older-than <天數> | --keep <n>\n  chat：  --message <文字>（單輪提問；省略則進入互動對話）\n  ui：    --port <n>\n  -h, --help             顯示本說明\n\n結束代碼：0 通過 · 1 發現問題 · 2 錯誤\n資料目錄：$FRONT_TEST_HOME 或 ~/.front-test\n\n範例：\n  front-test run http://localhost:3000\n  front-test run https://example.com --sitemap ./sitemap.xml --max-pages 10\n  front-test run http://localhost:3000 --diff <baseId> --fail-on new --step-summary\n  front-test plan ./your-app\n  front-test diff <baseId> <headId>\n  front-test chat <runId>",
+    "run": {
+      "heading": "=== Front Test 結果 ===",
+      "started": "執行 {id} 已開始",
+      "cancelling": "正在取消執行…",
+      "errorLabel": "錯誤",
+      "noIssues": "未發現問題。",
+      "moreIssues": "…另有 {count} 項（請見 HTML 報告）",
+      "reports": "報告（Front Test 工作區）：",
+      "reportOnly": "你的專案未被修改。",
+      "exported": "已複製 {count} 個檔案到 {dir}",
+      "stepSummaryWritten": "已寫入 Markdown 摘要至 $GITHUB_STEP_SUMMARY"
+    },
+    "diff": {
+      "heading": "=== Front Test 執行差異比對 ===",
+      "baseline": "基準執行",
+      "head": "本次執行",
+      "counts": "新增：{newCount} · 已修復：{fixedCount} · 持續存在：{persistingCount}",
+      "newSection": "新增問題（{count}）：",
+      "fixedSection": "已修復問題（{count}）：",
+      "noChanges": "兩次執行之間沒有新增或已修復的問題。"
+    },
+    "chat": {
+      "disabledHeading": "Front Test AI 測試助手預設關閉（選用、唯讀、自備金鑰 BYOK）。",
+      "disabledReason": "原因：{reason}",
+      "disabledGuide": "若要啟用，請於環境變數設定 API 金鑰（絕不寫入磁碟）：\n  export FRONT_TEST_LLM_PROVIDER=openai      # openai | anthropic | gemini | openrouter | deepseek | ollama\n  export FRONT_TEST_LLM_API_KEY=<你的金鑰>    # 本機 ollama 免填\n  front-test chat [runId]\n\n此助手僅讀取精簡後的測試報告，絕不修改你的程式碼。",
+      "ready": "Front Test AI 測試助手（{provider}/{model}）— 唯讀模式，僅分析測試報告。",
+      "focusRun": "鎖定執行：{runId}（{status}，{totalIssues} 個問題）",
+      "promptHint": "請輸入問題（輸入 exit 離開）：",
+      "toolsUsed": "已呼叫工具：{tools}",
+      "usage": "Token 用量：{total}（輸入 {input} / 輸出 {output}，本次對話累計 {session}）"
+    },
+    "plan": {
+      "planFile": "測試計畫",
+      "specFile": "Playwright 測試檔",
+      "copyHint": "提示：如需使用，請自行將測試檔複製到你的測試資料夾。"
+    },
+    "runs": {
+      "empty": "尚無執行紀錄。試試：front-test run http://localhost:3000",
+      "home": "資料目錄：{home}",
+      "heading": "{home} 中共有 {count} 筆執行紀錄",
+      "issues": "問題",
+      "legend": "問題數：合計（嚴重/重大/中等/輕微）"
+    },
+    "clean": {
+      "result": "已刪除 {deleted} 筆執行紀錄；剩餘 {kept} 筆。"
+    },
+    "check": {
+      "readOnly": "對 {dir} 執行唯讀測試完整性掃描（不寫入任何檔案）"
+    },
+    "ui": {
+      "starting": "正在啟動 Front Test 介面：{url}（資料：{home}）"
+    },
+    "errors": {
+      "missingValue": "{flag} 缺少參數值",
+      "unknownFlag": "未知選項：{flag}",
+      "invalidNumber": "{flag} 的數值無效：{value}",
+      "invalidFailOn": "--fail-on 的值「{value}」無效（可用：{allowed}）",
+      "runTargetRequired": "請提供網址（http:// 或 https://）或專案資料夾。",
+      "planNeedsDir": "plan 需要本機專案資料夾，而非網址。請改用：front-test run <網址>",
+      "targetNotFound": "目標資料夾不存在：{target}",
+      "runIdRequired": "請提供執行 ID（參見：front-test runs）",
+      "diffArgsRequired": "請提供兩個執行 ID：front-test diff <基準ID> <目標ID>",
+      "runNotFound": "找不到執行紀錄：{id}",
+      "configError": "設定檔錯誤：{message}",
+      "uiMissing": "此 Front Test 副本未安裝網頁介面（缺少 apps/dashboard）。",
+      "unknownCommand": "未知指令：{command}",
+      "seeHelp": "執行 `front-test --help` 查看用法。",
+      "spawnFailed": "無法啟動程序：{message}",
+      "insideTarget": "已拒絕：Front Test 絕不寫入目標專案。{message}",
+      "invalidUrl": "網址無效：{message}",
+      "unexpected": "未預期的錯誤：{message}"
+    }
+  }
+}

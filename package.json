@@ -15,7 +15,7 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "build": "pnpm -r --if-present build",
     "test:unit": "pnpm -r --if-present test:unit",
-    "test:scripts": "node --test scripts/test-scripts.mjs",
+    "test:scripts": "node --test scripts/test-scripts.mjs scripts/test-checks.mjs scripts/test-assistant.mjs",
     "test:coverage": "pnpm -r --if-present test:coverage",
     "test:db": "pnpm -r --if-present test:db",
     "test:ui": "pnpm -r --if-present test:ui",

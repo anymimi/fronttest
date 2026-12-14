@@ -1,239 +1,264 @@
-export type AllowedScript =
-  | "verify"
-  | "check:integrity"
-  | "typecheck"
-  | "lint"
-  | "build"
-  | "test:scripts"
-  | "test:unit"
-  | "test:db"
-  | "test:ui"
-  | "test:e2e"
-  | "test:coverage"
-  | "report:acceptance";
+/**
+ * Shared types between the dashboard HTTP server and the React UI.
+ *
+ * The server normalizes whatever the engine persists (run.json / report.json)
+ * into these view models so the UI stays stable if the engine evolves.
+ */
 
-export const ALLOWED_SCRIPTS: readonly AllowedScript[] = [
-  "verify",
-  "check:integrity",
-  "typecheck",
-  "lint",
-  "build",
-  "test:scripts",
-  "test:unit",
-  "test:db",
-  "test:ui",
-  "test:e2e",
-  "test:coverage",
-  "report:acceptance",
+export const RUN_STATUSES = [
+  "queued",
+  "running",
+  "passed",
+  "failed",
+  "error",
+  "cancelled",
 ] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
 
-export interface GitStatusInfo {
-  isRepo: boolean;
-  branch: string;
-  commit: string;
-  commitShort: string;
-  clean: boolean;
-  changedFilesCount: number;
+export const TERMINAL_STATUSES: readonly RunStatus[] = [
+  "passed",
+  "failed",
+  "error",
+  "cancelled",
+];
+
+export type RunType = "url" | "project";
+
+export const SEVERITIES = ["critical", "serious", "moderate", "minor"] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+export type SeverityCounts = Record<Severity, number>;
+
+export interface RunSummaryView {
+  totalIssues: number;
+  bySeverity: SeverityCounts;
+  pages: number;
+  passedPages: number;
+  failedPages: number;
 }
 
-export interface IntegrityStatus {
-  available: boolean;
-  passed: boolean;
-  summary: string;
-  checkedAt: string;
-}
-
-export interface E2ESpecItem {
-  title: string;
-  suite: string;
-  file: string;
-  ok: boolean;
-  status: "passed" | "failed" | "skipped" | "flaky";
-  durationMs: number;
-}
-
-export interface E2ESummary {
-  available: boolean;
-  total: number;
-  passed: number;
-  failed: number;
-  skipped: number;
-  flaky: number;
-  durationMs: number;
-  startTime: string | null;
-  specs: E2ESpecItem[];
-}
-
-export interface CoverageMetric {
-  total: number;
-  covered: number;
-  skipped: number;
-  pct: number;
-}
-
-export interface CoveragePackageSummary {
-  packageName: string;
-  lines: CoverageMetric;
-  statements: CoverageMetric;
-  functions: CoverageMetric;
-  branches: CoverageMetric;
-  meetsThreshold: boolean;
-}
-
-export interface MediaArtifact {
+export interface RunListItem {
   id: string;
-  name: string;
-  kind: "screenshot" | "video";
-  viewport: "desktop" | "mobile" | "other";
-  relativePath: string;
-  url: string;
-  sizeBytes: number;
-  modifiedAt: string;
+  type: RunType;
+  target: string;
+  status: RunStatus;
+  lang: string;
+  createdAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  summary: RunSummaryView;
+  error: string | null;
 }
 
-export interface AcceptanceDoc {
+export interface IssueView {
   id: string;
-  title: string;
-  relativePath: string;
-  kind: "batch" | "template";
-  content: string;
-  modifiedAt: string;
+  severity: Severity;
+  category: string;
+  page: string | null;
+  viewport: string | null;
+  message: string;
+  evidence: string | null;
+  suggestion: string | null;
+  rule?: string | null;
+  fingerprint?: string | null;
 }
 
-export interface PreviewLinks {
-  webUrl: string;
-  storybookUrl: string;
-  playwrightReportUrl: string;
-}
-
-export interface ChecklistItem {
-  id: string;
-  label: string;
-  checked: boolean;
-}
-
-export interface OverviewResponse {
-  projectDir: string;
-  projectName: string;
-  generatedAt: string;
-  git: GitStatusInfo;
-  integrity: IntegrityStatus;
-  e2e: E2ESummary;
-  coverage: CoveragePackageSummary[];
-  media: MediaArtifact[];
-  docs: AcceptanceDoc[];
-  openapi: Record<string, unknown> | null;
-  previewLinks: PreviewLinks;
-  defaultChecklist: ChecklistItem[];
-  allowedScripts: AllowedScript[];
-}
-
-export interface RunStartResponse {
-  runId: string;
-  script: AllowedScript;
-  projectDir: string;
-  startedAt: string;
-}
-
-export interface RunEvent {
-  runId: string;
-  type: "start" | "stdout" | "stderr" | "exit" | "error";
-  data: string;
-  timestamp: string;
-  exitCode?: number | null;
-  durationMs?: number;
-}
-
-export interface SignoffPayload {
-  batchId: string;
-  reviewer: string;
-  checklist: ChecklistItem[];
-  notes: string;
-  projectDir?: string;
-}
-
-export interface SignoffResponse {
-  ok: true;
-  filePath: string;
-  relativePath: string;
-  markdown: string;
-  savedAt: string;
-}
-
-export interface PlanProjectResponse {
-  ok: true;
-  projectDir: string;
-  projectName: string;
-  framework: string;
-  packageManager: string;
-  routes: string[];
-  routeCount: number;
-  formsCount: number;
-  buttonsCount: number;
-  testIds: string[];
-  ariaLabels: string[];
-  interactiveCount: number;
-  apiEndpoints: string[];
-  apiCount: number;
-  outDir: string;
-  planFilePath: string | null;
-  specFilePath: string | null;
-  planMarkdown: string;
-  generatedSpec: string;
-}
-
-export interface UrlAuditA11yViolation {
-  id: string;
-  impact: string;
-  description: string;
-  nodesCount: number;
-}
-
-export interface UrlAuditPageResult {
+export interface PageView {
   url: string;
   status: number | null;
   ok: boolean;
-  pageErrors: string[];
-  consoleErrors: string[];
-  serverErrors: string[];
-  requestFailures: string[];
-  brokenImages: string[];
-  desktopOverflowPx: number;
-  mobileOverflowPx: number;
-  desktopHasOverflow: boolean;
-  mobileHasOverflow: boolean;
-  a11yViolations: UrlAuditA11yViolation[];
-  a11yChecked: boolean;
+  issueCount: number;
 }
 
-export interface UrlAuditScreenshot {
-  label: string;
+export interface ScreenshotView {
+  page: string | null;
   viewport: "desktop" | "mobile" | "other";
-  relativePath: string;
+  label: string;
+  /** Artifact URL served by GET /api/runs/:id/artifacts/* */
   url: string;
 }
 
-export interface UrlAuditSummary {
-  totalPages: number;
-  passedPages: number;
-  failedPages: number;
-  pageErrors: number;
-  consoleErrors: number;
-  serverErrors: number;
-  requestFailures: number;
-  brokenImages: number;
-  desktopOverflowPages: number;
-  mobileOverflowPages: number;
-  a11yViolations: number;
+export interface PlanView {
+  framework: string | null;
+  packageManager: string | null;
+  routes: string[];
+  apiEndpoints: string[];
+  markdown: string | null;
+  spec: string | null;
 }
 
-export interface UrlAuditResponse {
+export interface RunDownloads {
+  html: string | null;
+  json: string | null;
+  markdown: string | null;
+  junit: string | null;
+  sarif: string | null;
+}
+
+export interface RunDetailResponse {
+  run: RunListItem;
+  options: Record<string, unknown>;
+  issues: IssueView[];
+  pages: PageView[];
+  screenshots: ScreenshotView[];
+  plan: PlanView | null;
+  downloads: RunDownloads;
+  notes: string;
+}
+
+export interface RunListResponse {
+  runs: RunListItem[];
+}
+
+export interface CreateRunRequest {
+  type: RunType;
+  target: string;
+  options?: { maxPages?: number };
+  lang?: string;
+}
+
+export interface CreateRunResponse {
+  run: RunListItem;
+}
+
+export interface CleanRunsResponse {
+  removed: number;
+}
+
+export interface SettingsView {
+  language: string;
+  retention: { keep: number; olderThanDays: number | null };
+  dataDir: string;
+}
+
+export interface RunDiffSummary {
+  baseTotal: number;
+  headTotal: number;
+  newCount: number;
+  fixedCount: number;
+  persistingCount: number;
+}
+
+export interface RunDiffResponse {
+  baseRunId: string;
+  headRunId: string;
+  new: IssueView[];
+  fixed: IssueView[];
+  persisting: IssueView[];
+  summary: RunDiffSummary;
+}
+
+export interface IssuePromptResponse {
+  issueId: string;
+  markdown: string;
+}
+
+export const ASSISTANT_PROVIDERS = [
+  "openai",
+  "anthropic",
+  "gemini",
+  "openrouter",
+  "deepseek",
+  "ollama",
+  "lmstudio",
+  "openai-compatible",
+] as const;
+export type AssistantProvider = (typeof ASSISTANT_PROVIDERS)[number];
+
+export interface AssistantStatus {
+  enabled: boolean;
+  reason: string | null;
+  provider: string;
+  model: string;
+  baseUrl: string;
+  keySet: boolean;
+  keyHint: string;
+  keySource: string | null;
+  source: string;
+  readOnly: true;
+  tools: string[];
+  limits: {
+    maxToolCalls: number;
+    maxSessionTokens: number;
+    [key: string]: number;
+  };
+}
+
+export interface AssistantConfigPatch {
+  enabled?: boolean;
+  provider?: string;
+  model?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  clearKey?: boolean;
+  limits?: {
+    maxToolCalls?: number;
+    maxSessionTokens?: number;
+  };
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AssistantToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
   ok: boolean;
-  url: string;
-  projectDir: string;
-  durationMs: number;
-  summary: UrlAuditSummary;
-  pages: UrlAuditPageResult[];
-  screenshots: UrlAuditScreenshot[];
-  reportPath: string | null;
+  durationMs?: number;
+  skipped?: boolean;
+  error?: string;
+}
+
+export interface AssistantUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  llmCalls: number;
+  estimated: boolean;
+  sessionTokens: number;
+}
+
+export interface AssistantBudget {
+  maxToolCalls: number;
+  used: number;
+  exhausted: boolean;
+  maxSessionTokens: number;
+  sessionTokens: number;
+  sessionExhausted: boolean;
+}
+
+export interface AssistantChatRequest {
+  messages: ChatMessage[];
+  runId?: string;
+  lang?: string;
+  sessionId?: string;
+}
+
+export interface AssistantChatResponse {
+  summary: Record<string, unknown> | null;
+  reply: string;
+  toolCalls: AssistantToolCall[];
+  usage: AssistantUsage;
+  budget: AssistantBudget;
+  provider?: string;
+  model?: string;
+  lang?: string;
+}
+
+/** Server-Sent Event payloads on GET /api/runs/:id/events */
+export type RunStreamEvent =
+  | { type: "state"; run: RunListItem }
+  | { type: "progress"; message: string; data?: Record<string, unknown> }
+  | { type: "end"; run: RunListItem };
+
+export function emptySeverityCounts(): SeverityCounts {
+  return { critical: 0, serious: 0, moderate: 0, minor: 0 };
+}
+
+export function isTerminalStatus(status: RunStatus): boolean {
+  return TERMINAL_STATUSES.includes(status);
 }

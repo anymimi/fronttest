@@ -1,61 +1,76 @@
+[English](./README.md) | [繁體中文](./README.zh-TW.md)
+
 # Front Test
 
-**0-token autonomous frontend testing & visual verification toolkit** — test any running website or local frontend project in **30 seconds**, with zero manual test-writing, zero mandatory human kickoff gates, and built-in anti-cheating guardrails.
+**Standalone, report-only, low-token front-end testing tool** — audit any running website or local front-end project in **30 seconds** with deterministic 0-token checks, persistent run history & diffs, CI-native reports, a bilingual visual UI, and an optional read-only AI assistant.
 
 ---
 
-## 30-Second Quick Start (Test Your Product Right Now)
+## Core Design Principles
 
-Choose any of the 3 zero-friction ways to test your frontend product immediately — **no manual acceptance docs or human sign-off required**:
+- **Strictly Report-Only (Zero Project Writes)** — Front Test **never creates, modifies, or deletes files in your target project**. All run state, reports, screenshots, and generated test plans are stored in its own workspace (`~/.front-test` or `$FRONT_TEST_HOME`) and can be pruned anytime with `front-test clean`.
+- **Deterministic & 0-Token by Default** — Every audit runs deterministically in real headless Chromium or via static AST/file scanning with **zero LLM tokens**. Fix ideas are text suggestions only; pass/fail verdicts are always reproducible.
+- **Full Run State Management & Regression Diff** — Every run tracks lifecycle state (`queued → running → passed | failed | error | cancelled`), persists history, computes **Run-to-Run Diff** (`new` / `fixed` / `persisting` findings by stable fingerprint), and exports **HTML, Markdown, JSON, JUnit XML, and SARIF 2.1.0** reports.
+- **Optional Read-Only AI Test Assistant (BYOK)** — Off by default. Connect OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, or local Ollama/LM Studio to ask questions about reports. API keys live **in memory only** (never written to disk), and the assistant has **read-only report tools only** — it never edits code. Need zero API setup? Use the built-in **Copy as Prompt** button on any issue.
+- **Full Bilingual Support (EN / 繁體中文)** — Switch language anytime in the web UI top bar or pass `--lang en|zh-TW` on the CLI.
 
-### 1. Test Any Running Website (1 Command)
+---
+
+## 30-Second Quick Start
+
+### 1. Audit Any Running Website (1 Command)
 
 ```bash
 front-test run http://localhost:3000
-# or from this repo:
+# or from this repository without global linking:
 pnpm front-test run http://localhost:3000
 ```
 
-Automatically crawls and audits your live app in real Chromium for:
-- Uncaught JS exceptions (`pageerror`) & `console.error`
-- HTTP `5xx` server errors & failed network requests
-- Broken images (`naturalWidth === 0`)
-- Desktop (`1280×800`) & mobile (`390×844`) horizontal overflow
-- WCAG accessibility (`@axe-core/playwright`) violations
-- Side-by-side desktop & mobile screenshots
+Launches headless Chromium and checks each crawled page (deterministic, 0 tokens):
+- **Runtime & network errors**: uncaught `pageerror`, `console.error`, HTTP `5xx`, and `requestfailed`
+- **Broken links & sub-resources**: HTTP `4xx`/`5xx` on navigations and sub-resources, same-origin `<a href>` targets, and missing `#anchor` IDs (external links opt-in)
+- **Visual & responsive integrity**: broken images (`naturalWidth === 0`) and desktop (`1280×800`) / mobile (`390×844`) horizontal overflow, plus side-by-side screenshots
+- **Accessibility (WCAG)**: `@axe-core/playwright` audit with configurable minimum impact
+- **SEO & document metadata**: `<title>`, meta description, `<html lang>`, single `<h1>`, canonical URL, viewport meta
+- **Security headers & mixed content**: CSP, HSTS (on HTTPS), `X-Content-Type-Options`, `Referrer-Policy`, frame protection, and mixed content
+- **Web Vitals & performance budgets**: LCP, CLS, TTFB, and total page transfer size
 
-### 2. Test Any Local Frontend Project (Zero Manual Acceptance Writing)
+### 2. Scan a Local Front-End Project (0 Tokens, Read-Only)
 
 ```bash
-# 1. Auto-detect framework, routes, forms & APIs (0 tokens) and generate test plan + Playwright spec
 front-test plan ./your-app
+```
 
-# Optional: also wire up Playwright official AI Test Agents (Planner / Generator / Healer)
-front-test plan ./your-app --agents=claude   # supports: claude | codex | vscode
+Performs a strictly read-only static scan (never writes into `./your-app`) to detect framework, routes, forms, buttons, `data-testid` / `aria-label` selectors, and `/api/...` endpoints, saving `plan.md` and `generated.spec.ts` into `~/.front-test/runs/<runId>/` so you can inspect or manually copy what you want.
 
-# 2. Run autonomous tests directly
+To also run the read-only test-integrity check alongside project planning:
+
+```bash
 front-test run ./your-app
 ```
 
-`front-test plan ./your-app` performs static analysis (0 AI tokens) and generates:
-- `front-test.plan.md` — structured auto-detected test plan (no manual kickoff writing needed)
-- `front-test.generated.spec.ts` — ready-to-run Playwright E2E spec with error, overflow, and A11y checks
-
-### 3. Visual Zero-CLI Interface
+### 3. Open the Bilingual Visual Interface
 
 ```bash
 front-test ui
 # or: pnpm front-test ui
 ```
 
-Opens **http://127.0.0.1:4180/** — paste any URL or local project path and click once to run automated audits, generate test cases, inspect desktop vs. mobile screenshots side by side, and view E2E videos.
+Opens **`http://127.0.0.1:4180`** (bound to loopback only):
+- **Clean empty state** — starts blank with zero preloaded mock data or demo clutter; paste a URL to audit or a local project path to scan.
+- **Run history & live progress** — watch SSE state transitions (`queued → running → passed | failed | error | cancelled`), delete individual runs, or clean history.
+- **Run-to-Run Diff & CI downloads** — compare any two runs (`new` / `fixed` / `persisting`), view desktop vs. mobile screenshots side by side, and download `report.html`, `report.json`, `report.junit.xml`, or `report.sarif.json`.
+- **Copy as Prompt (no API key required)** — one click on any finding copies a size-capped, secret-redacted Markdown evidence bundle ready to paste into your favorite AI IDE or chat tool.
+- **Optional Read-Only AI Assistant** — toggle in the UI with BYOK settings (API key stays in process memory only) to triage issues, group duplicates, and ask questions over reports.
+- **Instant EN / 繁體中文 toggle** — top-bar language switcher with automatic locale detection.
 
 ---
 
 ## Installation
 
+**Requirements**: Node.js `>= 20.0.0`, pnpm `>= 10.0.0`.
+
 ```bash
-# Clone & install dependencies once
 git clone <repo-url> front-test
 cd front-test
 pnpm install
@@ -64,74 +79,76 @@ pnpm install
 pnpm link --global
 ```
 
-> Without global linking, simply prefix commands with `pnpm` inside `<repo-root>` (e.g. `pnpm front-test run http://localhost:3000`).
+> Without global linking, prefix commands with `pnpm` inside the repository root (for example, `pnpm front-test run http://localhost:3000`).
 
 ---
 
-## CLI Reference
+## CLI Quick Reference
 
-| Command | Description |
+All commands accept `--lang en|zh-TW` and `--json`. Exit codes follow the standard CI contract: **`0`** = passed, **`1`** = issues exceeded threshold, **`2`** = error / invalid usage.
+
+| Command | Purpose |
 |---|---|
-| `front-test run <url \| targetDir>` | Audit any live URL (`http://` / `https://`) or run autonomous tests against a local project |
-| `front-test plan [targetDir] [--agents=claude\|codex\|vscode]` | 0-token static project scanner — generates `front-test.plan.md` and `front-test.generated.spec.ts` (optionally initializes Playwright AI Test Agents) |
-| `front-test ui [targetDir]` / `front-test dashboard [targetDir]` | Launch the visual testing dashboard at `http://127.0.0.1:4180` |
-| `front-test init <targetDir> [--force]` | Install anti-cheat scanner, browser diagnosis budget cap, `.githooks/pre-commit`, Playwright `e2e/fixtures.ts`, and optional acceptance template into a project |
-| `front-test check [targetDir]` | Run full anti-cheat & personal-path leak guard (`scripts/check-test-integrity.mjs --all`) |
-| `front-test diagnose -- --session <id> -- <args>` | Budget-capped browser diagnosis wrapper (≤10 steps, ≤2 snapshots; marks `UNVERIFIED` on limit) |
-| `front-test report [targetDir]` | Generate structured Markdown report (`docs/reports/latest-acceptance-report.md`) |
-| `front-test --help` | Print full CLI usage and options |
-
-### Optional: Add Permanent Guardrails to Your Repo
-
-```bash
-front-test init ./your-app
-cd ./your-app && git config core.hooksPath .githooks
-```
-
-This adds pre-commit & CI protection against test-cheating (`test.skip`, `.only`, `fixme`, `todo`, empty tests, tautology assertions, `eslint-disable`/`@ts-ignore` in tests) and hardcoded local personal paths (`/Users/<username>/`, `/home/<username>/`, `C:\Users\<username>\`).
-
-### Repository Self-Verification
-
-```bash
-pnpm verify          # Full 0-token verification (integrity + typecheck + lint + build + unit + scripts + db + ui + e2e)
-pnpm test:scripts    # Unit & regression tests for CLI and guardrail scripts
-pnpm test:coverage   # Generate V8 coverage reports across tested packages
-```
+| `front-test run <url \| dir>` | Audit a live URL (`http://` / `https://`) or run a read-only scan on a local project. Supports `--config`, `--sitemap`, `--urls`, `--max-pages`, `--timeout`, `--diff <baseRunId>`, `--fail-on <any\|new\|severity>`, `--step-summary`, `--out <dir>` (refused inside target project). |
+| `front-test plan <dir>` (alias `scan`) | 0-token read-only static scan generating `plan.md` and `generated.spec.ts` in the Front Test workspace. |
+| `front-test runs` | List run history, statuses, durations, and issue counts (`--limit`, `--status`, `--type`). |
+| `front-test show <runId>` | Print a past run's summary, issues, and artifact locations. |
+| `front-test diff <baseRunId> <headRunId>` | Compare two runs by stable issue fingerprint (`new` / `fixed` / `persisting`). |
+| `front-test clean` | Prune stored runs in `$FRONT_TEST_HOME` / `~/.front-test` (`--all`, `--older-than <days>`, `--keep <n>`, default keeps latest 50). |
+| `front-test ui` (alias `dashboard`) | Launch the bilingual local web UI at `http://127.0.0.1:4180` (`--port <n>`). |
+| `front-test chat [runId]` | Optional read-only BYOK AI assistant over your stored reports (off by default; prints setup instructions if unconfigured). |
+| `front-test check [dir]` | Read-only test-integrity & personal-path leak scanner (`--staged`, `--base <ref>`, default `--all`). |
+| `front-test diagnose -- --session <id> -- <args>` | Budget-capped browser diagnosis helper (`<= 10` steps, `<= 2` snapshots; marks `UNVERIFIED` on cap). |
+| `front-test --help` | Print full CLI usage, flags, and examples. |
 
 ---
 
-## Fully Autonomous by Default (Human Review Optional)
+## Optional Read-Only AI Test Assistant
 
-Front Test runs **100% autonomously by default**:
-- **No mandatory human kickoff step**: `front-test plan` and `front-test run` automatically discover routes, forms, and APIs and execute checks end-to-end.
-- **Human inspection & batch sign-off are strictly optional**: Open `front-test ui` whenever you want to inspect screenshots, videos, or export a sign-off record.
+Front Test's core testing never requires an LLM. When you want interactive triage over completed reports, you can opt in with your own provider key:
+
+```bash
+export FRONT_TEST_LLM_PROVIDER=openai        # openai | anthropic | gemini | openrouter | deepseek | ollama | lmstudio | openai-compatible
+export FRONT_TEST_LLM_API_KEY=sk-...         # omitted for local Ollama / LM Studio
+export FRONT_TEST_LLM_MODEL=gpt-4o-mini      # optional; each provider has a sensible default
+front-test chat <runId>
+```
+
+**Hard safety boundaries**:
+- **Off by default**: no outbound AI network requests until you configure a provider.
+- **Keys never touch disk**: `config.json` (`0600`) stores only non-secret preferences (`provider`, `model`, `baseUrl`, `enabled`); API keys come strictly from `FRONT_TEST_LLM_API_KEY` or in-memory UI session input and are always redacted (`sk-…abcd`).
+- **Read-only tool registry**: the assistant can only call `list_runs`, `get_run_summary`, `list_issues`, `get_issue`, `get_plan`, and `diff_runs`. It cannot edit files, apply patches, run shell commands, drive a browser, or alter deterministic pass/fail verdicts.
+- **Token-frugal**: shows the 0-token deterministic summary first, caps tool calls (≤ 6/turn) and session tokens (default 50,000), and never sends screenshots or raw DOM dumps.
+
+---
+
+## How Front Test Compares
+
+We benchmarked Front Test against leading open-source auditors (Unlighthouse, Lighthouse CI, pa11y-ci, sitespeed.io, BackstopJS, linkinator/lychee), AI browser/test tools (Playwright Test Agents, Shortest, Stagehand, browser-use, Skyvern, TestSprite), and commercial QA platforms (QA Wolf, Bug0, Meticulous, Checkly).
+
+See **[docs/COMPETITIVE_ANALYSIS.md](./docs/COMPETITIVE_ANALYSIS.md)** for the full comparison tables, GitHub traction data, and why Front Test deliberately stays **report-only and 0-token at its core** instead of running non-deterministic LLM tests or auto-patching code.
 
 ---
 
 ## Repository Layout
 
-### Toolkit Core (Universal)
+### Product Core
+- `bin/front-test.mjs` — Unified zero-dependency Node ESM CLI.
+- `src/` — Report-only engine (`engine.mjs`, `workspace.mjs`, `readonlyGuard.mjs`, `urlRunner.mjs`, `planner.mjs`, `config.mjs`, `discovery.mjs`, `diff.mjs`), pure deterministic checks (`src/checks/`), CI & prompt reporters (`src/reporters/`), optional read-only AI assistant (`src/assistant/`), and EN / 繁體中文 translations (`src/i18n/`).
+- `apps/dashboard/` (`@front-test/dashboard`) — Local bilingual web UI (`127.0.0.1:4180`) with modular panel registry.
+- `scripts/` — Read-only integrity guard (`check-test-integrity.mjs`), capped browser diagnosis helper (`playwright-diagnose.mjs`), and automated test suites (`test-scripts.mjs`, `test-checks.mjs`, `test-assistant.mjs`).
+- `templates/` — Optional manual copy-paste recipes (`e2e-fixtures.ts`, `pre-commit`, `ACCEPTANCE_TEMPLATE.md`) — never auto-installed into your project.
 
-- `bin/front-test.mjs`: Unified zero-dependency Node ESM CLI (`run`, `plan`, `ui`, `dashboard`, `init`, `check`, `diagnose`, `report`).
-- `src/`: Autonomous static planner, live URL auditor, and runner modules.
-- `apps/dashboard/` (`@front-test/dashboard`): Zero-CLI visual testing dashboard (`http://127.0.0.1:4180`).
-- `scripts/`: Core automation guards (`check-test-integrity.mjs`, `playwright-diagnose.mjs`, `generate-acceptance-report.mjs`, `test-scripts.mjs`).
-- `templates/`: Project-agnostic templates (`e2e-fixtures.ts`, `pre-commit`, `ACCEPTANCE_TEMPLATE.md`) copied by `front-test init`.
-- `docs/`: User manual, testing specification, benchmark analysis, and optional acceptance templates.
-- `.githooks/` & `.github/workflows/`: Local pre-commit and CI integrity gates.
-- `AGENTS.md` & `.agents/skills/front-test-engineering/SKILL.md`: Cross-tool AI agent instructions and project skill.
-
-### Built-in Verification Target (Reference App)
-
-- `examples/reference-app/`: End-to-end reference target (`packages/{core,api,connector}`, `apps/{web,extension}`, `db/`, `e2e/`, `docker-compose.test.yml`) used solely by `pnpm verify` to validate Front Test itself against real Unit, PostgreSQL RLS, Storybook A11y, and Playwright E2E pipelines. **Not required or copied when using Front Test on your own projects.**
+### Built-in Self-Verification Target
+- `examples/reference-app/` — End-to-end sample application used solely by `pnpm verify` to test Front Test itself against Unit, PostgreSQL RLS, Storybook A11y, and Playwright E2E gates. Never required when testing your own projects.
 
 ---
 
 ## Documentation
 
-- **User Manual (用戶手冊)**: [docs/USER_MANUAL.md](./docs/USER_MANUAL.md)
-- **Full Testing Specification**: [docs/TESTING_SPEC.md](./docs/TESTING_SPEC.md)
-- **Cross-tool AI Entry Point**: [AGENTS.md](./AGENTS.md)
-- **Project AI Skill**: [.agents/skills/front-test-engineering/SKILL.md](./.agents/skills/front-test-engineering/SKILL.md)
-- **GitHub Benchmark & Gap Analysis**: [docs/GITHUB_BENCHMARK.md](./docs/GITHUB_BENCHMARK.md)
-- **Optional Acceptance Template**: [docs/ACCEPTANCE_TEMPLATE.md](./docs/ACCEPTANCE_TEMPLATE.md)
+- **User Manual**: [English](./docs/USER_MANUAL.md) | [繁體中文](./docs/USER_MANUAL.zh-TW.md)
+- **Competitive Analysis**: [docs/COMPETITIVE_ANALYSIS.md](./docs/COMPETITIVE_ANALYSIS.md)
+- **Testing & Quality Specification**: [docs/TESTING_SPEC.md](./docs/TESTING_SPEC.md)
+- **AI Agent Instructions**: [AGENTS.md](./AGENTS.md)
+- **Project Engineering Skill**: [.agents/skills/front-test-engineering/SKILL.md](./.agents/skills/front-test-engineering/SKILL.md)
+- **Manual Copy-Paste Templates**: [templates/README.md](./templates/README.md)

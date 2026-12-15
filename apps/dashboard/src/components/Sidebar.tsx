@@ -122,7 +122,7 @@ export function Sidebar({
       <aside
         aria-label={t("nav.label")}
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex h-screen shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 lg:sticky lg:top-0 lg:z-20 lg:translate-x-0",
+          "fixed inset-y-0 left-0 z-40 flex h-screen shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-[width,transform] duration-200 lg:sticky lg:top-0 lg:z-20 lg:translate-x-0",
           mobileOpen ? "translate-x-0 shadow-xl" : "-translate-x-full",
           collapsed ? "w-[260px] lg:w-14" : "w-[260px]",
         )}
@@ -248,7 +248,7 @@ export function Sidebar({
               "w-full justify-start gap-2.5 text-sm font-medium",
               isAssistant
                 ? "bg-accent text-accent-foreground"
-                : "text-sidebar-foreground/80 hover:bg-accent/70 hover:text-foreground",
+                : "text-sidebar-foreground hover:bg-accent/70 hover:text-foreground",
               collapsed && "lg:hidden",
             )}
           >
@@ -413,7 +413,7 @@ export function Sidebar({
               "h-8 w-full justify-start gap-2.5 px-2.5 text-xs font-medium",
               isSettings
                 ? "bg-accent text-accent-foreground"
-                : "text-sidebar-foreground/80 hover:bg-accent/70 hover:text-foreground",
+                : "text-sidebar-foreground hover:bg-accent/70 hover:text-foreground",
               collapsed && "lg:hidden",
             )}
           >
@@ -446,7 +446,7 @@ export function Sidebar({
             role="radiogroup"
             aria-label={t("theme.label")}
             className={cn(
-              "grid grid-cols-3 gap-0.5 rounded-lg border border-border bg-background/70 p-0.5",
+              "grid grid-cols-3 gap-0.5 rounded-lg border border-border bg-background/80 p-0.5",
               collapsed && "lg:hidden",
             )}
           >
@@ -454,45 +454,69 @@ export function Sidebar({
               const Icon = THEME_ICONS[option];
               const active = theme === option;
               return (
-                <button
-                  key={option}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setTheme(option)}
-                  title={t(`theme.${option}`)}
-                  className={cn(
-                    "inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
-                    active
-                      ? "bg-card text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span className="truncate">{t(`theme.${option}`)}</span>
-                </button>
+                <Tooltip key={option}>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      aria-label={t(`theme.${option}`)}
+                      onClick={() => setTheme(option)}
+                      className={cn(
+                        "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium",
+                        active
+                          ? "bg-card text-foreground shadow-sm ring-1 ring-border/70"
+                          : "text-sidebar-foreground/75 hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">{t(`theme.${option}`)}</TooltipContent>
+                </Tooltip>
               );
             })}
           </div>
 
           {/* Language Switcher (always in DOM with preserved data-testid) */}
+          {collapsed ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    const idx = SUPPORTED_LANGS.indexOf(lang);
+                    const next = SUPPORTED_LANGS[(idx + 1) % SUPPORTED_LANGS.length] ?? "en";
+                    setLang(next);
+                  }}
+                  aria-label={t("language.label")}
+                  className="hidden h-8 w-8 text-sidebar-foreground hover:text-foreground lg:inline-flex"
+                >
+                  <Globe className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {t("language.label")}: {t(`language.${lang}`)}
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
+
           <label
             className={cn(
-              "flex items-center gap-2 rounded-lg border border-border bg-background/70 px-2 py-1 text-xs text-muted-foreground",
-              collapsed && "lg:w-10 lg:justify-center lg:px-1",
+              "flex items-center gap-2 rounded-lg border border-border bg-background/80 px-2 py-1 text-xs text-muted-foreground",
+              collapsed && "lg:sr-only",
             )}
           >
-            <Globe className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground", collapsed && "lg:hidden")} />
+            <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <span className="sr-only">{t("language.label")}</span>
             <select
               data-testid="language-switcher"
               value={lang}
               onChange={(e) => setLang(e.target.value as Lang)}
               aria-label={t("language.label")}
-              className={cn(
-                "w-full bg-transparent text-xs font-medium text-foreground focus:outline-none",
-                collapsed && "lg:text-[10px]",
-              )}
+              className="w-full bg-transparent text-xs font-medium text-foreground focus:outline-none"
             >
               {SUPPORTED_LANGS.map((code) => (
                 <option key={code} value={code} className="bg-popover text-popover-foreground">

@@ -64,8 +64,8 @@ export function AssistantWelcome({
   return (
     <div
       className={cn(
-        "mx-auto flex w-full flex-col items-center justify-center",
-        compact ? "py-5" : "max-w-2xl py-10 sm:py-14",
+        "mx-auto flex w-full flex-col items-center",
+        compact ? "py-4" : "max-w-2xl py-4 sm:py-6",
       )}
     >
       <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-sm">

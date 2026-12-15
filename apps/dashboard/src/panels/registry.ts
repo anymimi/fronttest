@@ -5,8 +5,8 @@ import type { RunDetailResponse } from "../types";
  * Modular panel registry.
  *
  * Two extension points exist:
- *  - `appPanels`: top-level navigation panels (Runs, Settings, ... a future Chat panel).
- *  - `runDetailTabs`: tabs inside a run detail view (Summary, Issues, ... a future Chat tab).
+ *  - `appPanels`: top-level navigation panels (Runs, Assistant, Settings).
+ *  - `runDetailTabs`: tabs inside a run detail view (Summary, Issues, Pages, Screenshots, Plan, Diff, Notes).
  *
  * Extensions call `appPanels.register({...})` / `runDetailTabs.register({...})`
  * from a module imported in `panels/index.ts`. Labels are i18n keys, never raw strings.
@@ -16,6 +16,7 @@ export interface Route {
   panel: string;
   runId?: string;
   tab?: string;
+  issueId?: string;
 }
 
 export interface AppPanelContext {
@@ -28,7 +29,7 @@ export interface AppPanel {
   /** i18n key for the navigation label */
   labelKey: string;
   order: number;
-  /** Hidden panels are routable but not shown in the top navigation. */
+  /** Hidden panels are routable but not shown in primary navigation. */
   hidden?: boolean;
   render: (ctx: AppPanelContext) => ReactNode;
 }
@@ -37,6 +38,7 @@ export interface RunTabContext {
   detail: RunDetailResponse;
   refresh: () => void;
   navigate: (route: Route) => void;
+  focusIssueId?: string;
 }
 
 export interface RunDetailTab {
@@ -80,20 +82,40 @@ export const appPanels = createRegistry<AppPanel>();
 export const runDetailTabs = createRegistry<RunDetailTab>();
 
 export function parseHash(hash: string): Route {
-  const parts = hash
-    .replace(/^#\/?/, "")
+  const cleaned = hash.replace(/^#\/?/, "");
+  const [pathPart = "", queryPart = ""] = cleaned.split("?");
+  const params = new URLSearchParams(queryPart);
+  const issueId = params.get("issue") || undefined;
+
+  const parts = pathPart
     .split("/")
     .filter(Boolean)
-    .map((p) => decodeURIComponent(p));
+    .map((p) => {
+      try {
+        return decodeURIComponent(p);
+      } catch {
+        return p;
+      }
+    });
+
   if (parts.length === 0) return { panel: "runs" };
   const [panel, runId, tab] = parts;
-  if (panel === "runs") return { panel: "runs", runId, tab };
+  if (panel === "runs") {
+    return { panel: "runs", runId, tab, issueId };
+  }
+  if (panel === "assistant") {
+    return { panel: "assistant", runId: runId ?? (params.get("run") || undefined) };
+  }
   return { panel: panel ?? "runs" };
 }
 
 export function routeToHash(route: Route): string {
   const segments = [route.panel];
   if (route.runId) segments.push(route.runId);
-  if (route.runId && route.tab) segments.push(route.tab);
-  return `#/${segments.map(encodeURIComponent).join("/")}`;
+  if (route.panel === "runs" && route.runId && route.tab) segments.push(route.tab);
+  const base = `#/${segments.map(encodeURIComponent).join("/")}`;
+  if (route.panel === "runs" && route.runId && route.issueId) {
+    return `${base}?issue=${encodeURIComponent(route.issueId)}`;
+  }
+  return base;
 }

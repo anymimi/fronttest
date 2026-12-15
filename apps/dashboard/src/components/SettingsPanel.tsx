@@ -1,10 +1,26 @@
+import { Check, Monitor, Moon, Save, Sun, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../api";
-import { SUPPORTED_LANGS, normalizeLang, useI18n, type Lang } from "../i18n";
-import type { SettingsView } from "../types";
+import { api } from "@/api";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { SUPPORTED_LANGS, normalizeLang, useI18n, type Lang } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { SUPPORTED_THEMES, useTheme, type Theme } from "@/theme";
+import type { SettingsView } from "@/types";
+import { useRuns } from "./RunsContext";
+
+const THEME_ICONS: Record<Theme, typeof Sun> = {
+  light: Sun,
+  dark: Moon,
+  system: Monitor,
+};
 
 export function SettingsPanel() {
   const { t, lang, setLang } = useI18n();
+  const { theme, setTheme } = useTheme();
+  const { clearAllRuns } = useRuns();
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [keep, setKeep] = useState(50);
   const [olderThanDays, setOlderThanDays] = useState<string>("");
@@ -42,100 +58,169 @@ export function SettingsPanel() {
     if (!globalThis.confirm(t("history.clearConfirm"))) return;
     setError(null);
     try {
-      const { removed } = await api.cleanRuns({ all: true });
+      const removed = await clearAllRuns();
       setStatus(t("settings.cleared", { count: removed }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
 
-  const inputClass =
-    "rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none";
-
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-5">
-      <h1 className="text-xl font-bold text-slate-100">{t("settings.title")}</h1>
+    <div className="mx-auto flex max-w-2xl flex-col gap-6 py-2">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">
+          {t("settings.title")}
+        </h1>
+      </div>
 
-      <section className="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900/40 p-5">
-        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
-          {t("settings.language")}
-          <select
-            value={lang}
-            onChange={(e) => setLang(normalizeLang(e.target.value) ?? "en")}
-            className={inputClass}
-          >
-            {SUPPORTED_LANGS.map((code: Lang) => (
-              <option key={code} value={code}>
-                {t(`language.${code}`)}
-              </option>
-            ))}
-          </select>
-          <span className="font-normal text-slate-500">{t("settings.languageHint")}</span>
-        </label>
+      {/* Appearance & Language */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">{t("settings.appearanceTitle")}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-5">
+          {/* Theme selector */}
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-medium text-foreground">{t("theme.label")}</span>
+            <div
+              role="radiogroup"
+              aria-label={t("theme.label")}
+              className="grid grid-cols-3 gap-2"
+            >
+              {SUPPORTED_THEMES.map((option) => {
+                const Icon = THEME_ICONS[option];
+                const active = theme === option;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setTheme(option)}
+                    className={cn(
+                      "flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium transition-all",
+                      active
+                        ? "border-primary bg-primary/10 text-primary shadow-sm"
+                        : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="h-4 w-4" />
+                    <span>{t(`theme.${option}`)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground">{t("theme.hint")}</p>
+          </div>
 
-        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
-          {t("settings.retentionKeep")}
-          <input
-            type="number"
-            min={1}
-            max={1000}
-            value={keep}
-            onChange={(e) => setKeep(Math.min(1000, Math.max(1, Number(e.target.value) || 1)))}
-            className={`w-32 ${inputClass}`}
-          />
-        </label>
+          <Separator />
 
-        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
-          {t("settings.retentionDays")}
-          <input
-            type="number"
-            min={0}
-            max={3650}
-            value={olderThanDays}
-            placeholder={t("settings.retentionDaysNone")}
-            onChange={(e) => setOlderThanDays(e.target.value)}
-            className={`w-32 ${inputClass}`}
-          />
-        </label>
+          {/* Language selector */}
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground">
+            {t("settings.language")}
+            <select
+              value={lang}
+              onChange={(e) => setLang(normalizeLang(e.target.value) ?? "en")}
+              className="h-9 max-w-xs rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-ring/35"
+            >
+              {SUPPORTED_LANGS.map((code: Lang) => (
+                <option key={code} value={code}>
+                  {t(`language.${code}`)}
+                </option>
+              ))}
+            </select>
+            <span className="font-normal text-muted-foreground">{t("settings.languageHint")}</span>
+          </label>
+        </CardContent>
+      </Card>
 
-        <div className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
-          {t("settings.dataDir")}
-          <code data-testid="data-dir" className="break-all rounded-lg bg-slate-950 px-3 py-2 font-mono text-xs font-normal text-slate-300">
-            {settings?.dataDir ?? "—"}
-          </code>
-          <span className="font-normal text-slate-500">{t("settings.dataDirHint")}</span>
-        </div>
+      {/* Storage & Retention */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">{t("settings.storageTitle")}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground">
+              {t("settings.retentionKeep")}
+              <Input
+                type="number"
+                min={1}
+                max={1000}
+                value={keep}
+                onChange={(e) =>
+                  setKeep(Math.min(1000, Math.max(1, Number(e.target.value) || 1)))
+                }
+                className="w-36 font-mono text-sm"
+              />
+            </label>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground">
+              {t("settings.retentionDays")}
+              <Input
+                type="number"
+                min={0}
+                max={3650}
+                value={olderThanDays}
+                placeholder={t("settings.retentionDaysNone")}
+                onChange={(e) => setOlderThanDays(e.target.value)}
+                className="w-36 font-mono text-sm"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-col gap-1.5 text-xs font-medium text-foreground">
+            <span>{t("settings.dataDir")}</span>
+            <code
+              data-testid="data-dir"
+              className="break-all rounded-lg border border-border bg-muted/50 px-3 py-2 font-mono text-xs font-normal text-foreground"
+            >
+              {settings?.dataDir ?? "—"}
+            </code>
+            <span className="font-normal text-muted-foreground">{t("settings.dataDirHint")}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button type="button" size="sm" onClick={() => void save()} className="gap-1.5">
+              <Save className="h-3.5 w-3.5" />
+              <span>{t("common.save")}</span>
+            </Button>
+            {status && (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                <Check className="h-3.5 w-3.5" />
+                {status}
+              </span>
+            )}
+            {error && (
+              <span role="alert" className="text-xs font-medium text-destructive">
+                {error}
+              </span>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Danger zone */}
+      <Card className="border-destructive/35 bg-destructive/5">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4 space-y-0">
+          <div className="space-y-1">
+            <CardTitle className="text-sm font-semibold text-destructive">
+              {t("settings.dangerTitle")}
+            </CardTitle>
+            <CardDescription className="text-xs">{t("settings.dangerDescription")}</CardDescription>
+          </div>
+          <Button
             type="button"
-            onClick={() => void save()}
-            className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400"
+            variant="destructive"
+            size="sm"
+            onClick={() => void clearHistory()}
+            className="gap-1.5"
           >
-            {t("common.save")}
-          </button>
-          {status && <span className="text-xs text-emerald-300">{status}</span>}
-          {error && (
-            <span role="alert" className="text-xs text-rose-300">
-              {error}
-            </span>
-          )}
-        </div>
-      </section>
-
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/5 p-5">
-        <div>
-          <h2 className="text-sm font-bold text-rose-200">{t("settings.dangerTitle")}</h2>
-          <p className="text-xs text-slate-400">{t("settings.dangerDescription")}</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void clearHistory()}
-          className="rounded-lg border border-rose-500/60 px-4 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/10"
-        >
-          {t("history.clearAll")}
-        </button>
-      </section>
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>{t("history.clearAll")}</span>
+          </Button>
+        </CardHeader>
+      </Card>
     </div>
   );
 }

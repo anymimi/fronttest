@@ -1,70 +1,40 @@
-import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
-import { useI18n } from "../i18n";
-import type { Route } from "../panels/registry";
-import { isTerminalStatus, type RunListItem } from "../types";
+import { ShieldCheck } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { useI18n } from "@/i18n";
+import type { Route } from "@/panels/registry";
 import { RunHistory } from "./RunHistory";
+import { useRuns } from "./RunsContext";
 import { StartRunForm } from "./StartRunForm";
 
 export function HomePanel({ navigate }: { navigate: (r: Route) => void }) {
   const { t } = useI18n();
-  const [runs, setRuns] = useState<RunListItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const data = await api.listRuns();
-      setRuns(data.runs);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // Refresh periodically while any run is still active.
-  const hasActive = runs.some((r) => !isTerminalStatus(r.status));
-  useEffect(() => {
-    if (!hasActive) return undefined;
-    const timer = setInterval(() => void load(), 2000);
-    return () => clearInterval(timer);
-  }, [hasActive, load]);
-
-  const handleDelete = async (id: string) => {
-    try {
-      await api.deleteRun(id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-    void load();
-  };
-
-  const handleClearAll = async () => {
-    try {
-      await api.cleanRuns({ all: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-    void load();
-  };
+  const { runs, loading, error, refresh, deleteRun, clearAllRuns } = useRuns();
 
   return (
-    <div className="flex flex-col gap-6">
-      <section className="text-center">
-        <h1 className="text-2xl font-bold text-slate-100 sm:text-3xl">{t("home.title")}</h1>
-        <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-400">{t("home.subtitle")}</p>
+    <div className="mx-auto flex max-w-3xl flex-col gap-8 py-4 sm:py-8">
+      <section className="flex flex-col items-center text-center">
+        <Badge
+          variant="secondary"
+          className="mb-3 gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-muted-foreground"
+        >
+          <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+          {t("home.badge")}
+        </Badge>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+          {t("home.title")}
+        </h1>
+        <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
+          {t("home.subtitle")}
+        </p>
       </section>
 
-      <StartRunForm navigate={navigate} onStarted={() => void load()} />
+      <StartRunForm navigate={navigate} onStarted={() => void refresh()} />
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
           {error}
         </div>
       )}
@@ -73,11 +43,11 @@ export function HomePanel({ navigate }: { navigate: (r: Route) => void }) {
         runs={runs}
         loading={loading}
         navigate={navigate}
-        onDelete={(id) => void handleDelete(id)}
-        onClearAll={() => void handleClearAll()}
+        onDelete={(id) => void deleteRun(id)}
+        onClearAll={() => void clearAllRuns()}
       />
 
-      <p className="text-center text-[11px] text-slate-500">{t("home.reportOnly")}</p>
+      <p className="text-center text-xs text-muted-foreground">{t("home.reportOnly")}</p>
     </div>
   );
 }

@@ -57,12 +57,12 @@ front-test ui
 ```
 
 自動開啟 **`http://127.0.0.1:4180`**（僅綁定本機 Loopback）：
-- **空白起步、零預載假資料** — 首次進入即為乾淨首頁，不預載任何範例靶場或假資料；直接貼上網址或本機專案路徑即可開測。
+- **Light-first 白色優先 `shadcn/ui` 三欄式介面** — 預設清爽白底並支援 **Light / Dark / System** 主題切換，整合左側歷史紀錄欄、主工作區與乾淨空白起步狀態（零預載假資料）。
 - **執行歷史與即時狀態** — 透過 SSE 即時追蹤進度與狀態（`queued → running → passed | failed | error | cancelled`），支援刪除單筆或清理歷史。
 - **版本比對（Diff）與 CI 報告下載** — 任選兩次執行檢視「新增／已修復／持續存在」問題、並排比較桌機與手機截圖，一鍵下載 `report.html`、`report.json`、`report.junit.xml` 與 `report.sarif.json`。
 - **一鍵複製為 AI 提示詞（免 API Key）** — 每筆問題皆可匯出限長、自動遮罩敏感資訊的 Markdown 證據包，直接貼給任何外部 AI IDE 或對話工具。
-- **選用唯讀 AI 測試助手** — 可於介面內填寫 BYOK 設定（API Key 僅駐留記憶體、不落地磁碟），針對報告做歸類、優先級排序與根因分析。
-- **頂部 EN / 繁體中文即時切換** — 自動偵測瀏覽器語系並支援隨時切換。
+- **Claude 風格選用唯讀 AI 測試助手** — 提供全頁對話與隨時以 `⌘J` / `Ctrl+J` 喚出的右側 **Ask AI** 抽屜，內建安全 Markdown 渲染與可點擊問題 ID 晶片、可折疊工具呼叫條，以及 **BYOK 設定視窗**（API Key 僅駐留記憶體、不落地磁碟）。
+- **EN / 繁體中文即時切換** — 自動偵測瀏覽器語系並支援隨時切換。
 
 ---
 
@@ -85,18 +85,18 @@ pnpm link --global
 
 ## CLI 指令速查表
 
-所有指令均支援 `--lang en|zh-TW` 與 `--json`。結束代碼遵守標準 CI 契約：**`0`** = 通過、**`1`** = 發現超過門檻的問題、**`2`** = 執行錯誤或參數無效。
+所有指令均支援 `--lang en|zh-TW`、`--json` 與 `--no-color`（亦自動遵循 `NO_COLOR` 環境變數）。結束代碼遵守標準 CI 契約：**`0`** = 通過、**`1`** = 發現超過門檻的問題、**`2`** = 執行錯誤或參數無效。
 
 | 指令 | 說明 |
 |---|---|
 | `front-test run <url \| dir>` | 檢測正在執行的網站（`http://` / `https://`）或對本機專案進行唯讀掃描。支援 `--config`、`--sitemap`、`--urls`、`--max-pages`、`--timeout`、`--diff <baseRunId>`、`--fail-on <any\|new\|severity>`、`--step-summary`、`--out <dir>`（拒絕寫入目標專案內部）。 |
 | `front-test plan <dir>`（別名 `scan`） | 0 Token 唯讀靜態掃描，於 Front Test 工作區產出 `plan.md` 與 `generated.spec.ts`。 |
 | `front-test runs` | 列出歷史執行紀錄、狀態、耗時與問題統計（`--limit`、`--status`、`--type`）。 |
-| `front-test show <runId>` | 檢視指定執行紀錄的摘要、問題清單與報告路徑。 |
+| `front-test show <runId>` | 檢視指定執行紀錄的摘要、篩選問題（`--issues`、`--severity <level>`）、AI 提示詞證據包（`--prompt <issueId\|all>`）與報告路徑。 |
 | `front-test diff <baseRunId> <headRunId>` | 依穩定指紋比對兩次執行的新增、已修復與持續存在問題。 |
 | `front-test clean` | 清理 `$FRONT_TEST_HOME` / `~/.front-test` 內的舊紀錄（`--all`、`--older-than <days>`、`--keep <n>`，預設保留最新 50 筆）。 |
 | `front-test ui`（別名 `dashboard`） | 啟動中英雙語本機可視化介面 `http://127.0.0.1:4180`（`--port <n>`）。 |
-| `front-test chat [runId]` | 選用唯讀 BYOK AI 測試助手，針對既有報告對談（預設關閉；未設定時顯示啟用說明）。 |
+| `front-test chat [runId]` | 選用唯讀 BYOK AI 測試助手，針對既有報告對談（預設關閉；互動 REPL 支援 `/run <id>`、`/runs`、`/usage`、`/clear`、`/help`、`/exit`）。 |
 | `front-test check [dir]` | 唯讀防作弊與本機個人路徑洩漏掃描（`--staged`、`--base <ref>`，預設 `--all`）。 |
 | `front-test diagnose -- --session <id> -- <args>` | 限額瀏覽器卡關診斷輔助器（`≤ 10` 步、`≤ 2` 次快照；超限標記 `UNVERIFIED`）。 |
 | `front-test --help` | 顯示完整指令說明、旗標與範例。 |

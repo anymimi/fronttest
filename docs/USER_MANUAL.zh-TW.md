@@ -70,7 +70,7 @@ front-test run ./your-app
 front-test ui
 ```
 
-自動開啟 **`http://127.0.0.1:4180`**。首次啟動即為乾淨空白首頁（無預載假資料），可直接貼上網址或本機專案路徑、透過 SSE 觀看即時進度、進行版本比對（Diff）、一鍵複製 AI 提示詞，或按需啟用唯讀 AI 測試助手。
+自動開啟 **`http://127.0.0.1:4180`**，採用 Light-first 白色優先 `shadcn/ui` 三欄式版面並支援 Light / Dark / System 主題切換。首次啟動即為乾淨空白首頁（無預載假資料），可直接貼上網址或本機專案路徑、透過 SSE 觀看即時進度、進行版本比對（Diff）、一鍵複製 AI 提示詞，或按 `⌘J` / `Ctrl+J` 喚出 Claude 風格唯讀 AI 測試助手。
 
 ---
 
@@ -91,14 +91,17 @@ front-test ui
 | `front-test run <url \| dir>` | 檢測執行中的 `http(s)://` 網站，或對本機專案執行唯讀掃描。 | `--config <file>`、`--sitemap <url\|file>`、`--urls <file>`、`--max-pages <n>`、`--timeout <ms>`、`--diff <baseRunId>`、`--fail-on <any\|new\|critical\|serious\|moderate\|minor\|none>`、`--step-summary`、`--out <dir>`、`--no-integrity`、`--lang <en\|zh-TW>`、`--json` |
 | `front-test plan <dir>`<br>（別名 `front-test scan <dir>`） | 0 Token 唯讀靜態掃描：偵測框架、路由、表單、按鈕、測試選擇器與 API 端點，於工作區產出 `plan.md` 與 `generated.spec.ts`。 | `--out <dir>`、`--lang <en\|zh-TW>`、`--json` |
 | `front-test runs` | 列出歷史執行紀錄（最新優先），顯示狀態、類型、耗時與嚴重度統計。 | `--limit <n>`（預設 `20`）、`--status <status>`、`--type <url\|project>`、`--lang <en\|zh-TW>`、`--json` |
-| `front-test show <runId>` | 顯示指定執行的摘要、問題清單與報告檔案路徑。 | `--lang <en\|zh-TW>`、`--json` |
-| `front-test diff <baseRunId> <headRunId>` | 依穩定問題指紋（`fingerprint`）比對兩次執行，列出**新增（New）**、**已修復（Fixed）**與**持續存在（Persisting）**問題。 | `--lang <en\|zh-TW>`、`--json` |
-| `front-test clean` | 清理 `$FRONT_TEST_HOME` / `~/.front-test` 內的舊執行紀錄。除非加上 `--all`，否則不會刪除進行中的 `queued`/`running` 紀錄。 | `--all`、`--older-than <days>`、`--keep <n>`（預設保留最新 `50` 筆）、`--lang <en\|zh-TW>`、`--json` |
+| `front-test show <runId>` | 顯示指定執行的摘要、篩選後問題清單、AI 提示詞證據包與報告檔案路徑。 | `--issues`、`--severity <level>`、`--prompt <issueId\|all>`、`--limit <n>`、`--lang <en\|zh-TW>`、`--json`、`--no-color` |
+| `front-test diff <baseRunId> <headRunId>` | 依穩定問題指紋（`fingerprint`）比對兩次執行，列出**新增（New）**、**已修復（Fixed）**與**持續存在（Persisting）**問題。 | `--lang <en\|zh-TW>`、`--json`、`--no-color` |
+| `front-test clean` | 清理 `$FRONT_TEST_HOME` / `~/.front-test` 內的舊執行紀錄。除非加上 `--all`，否則不會刪除進行中的 `queued`/`running` 紀錄。 | `--all`、`--older-than <days>`、`--keep <n>`（預設保留最新 `50` 筆）、`--lang <en\|zh-TW>`、`--json`、`--no-color` |
 | `front-test ui`<br>（別名 `front-test dashboard`） | 啟動中英雙語本機可視化介面（僅綁定 `127.0.0.1`）。 | `--port <n>`（預設 `4180` 或 `DASHBOARD_PORT`）、`--lang <en\|zh-TW>` |
-| `front-test chat [runId]` | 啟動選用唯讀 BYOK AI 測試助手，針對已保存的報告進行互動問答或單輪查詢。預設關閉；未設定時會顯示純文字啟用指引。 | `--message <text>`、`--lang <en\|zh-TW>`、`--json` |
+| `front-test chat [runId]` | 啟動選用唯讀 BYOK AI 測試助手的互動 REPL（支援 `/run <id>`、`/runs`、`/usage`、`/clear`、`/help`、`/exit`）或單輪查詢。預設關閉；未設定時會顯示純文字啟用指引。 | `-m, --message <text>`、`--lang <en\|zh-TW>`、`--json`、`--no-color` |
 | `front-test check [dir]` | 執行唯讀防作弊與個人路徑洩漏掃描（`scripts/check-test-integrity.mjs`），預設掃描 `--all`。 | `--staged`、`--base <ref>`、`--lang <en\|zh-TW>` |
 | `front-test diagnose -- --session <id> -- <args>` | 限額瀏覽器卡關診斷輔助器（硬上限 `≤ 10` 步、`≤ 2` 次快照；超限中止並標記 `UNVERIFIED`）。 | `--session <id>`、`-- <playwright args>` |
 | `front-test --help` | 依目前語系印出完整 CLI 使用說明。 | `--lang <en\|zh-TW>` |
+
+### 輸出色彩控制
+- 任意 CLI 指令皆可加上 `--no-color`，或設定標準環境變數 `NO_COLOR`，即可關閉 ANSI 色彩碼，方便 CI 日誌與管線處理。
 
 ### 語言選擇優先順序（CLI 與報告）
 
@@ -181,7 +184,9 @@ Front Test 預設零設定即可開跑。若需要自訂爬取頁數上限、URL
 
 執行 `front-test ui`（或 `front-test ui --port 4200`）後開啟 **`http://127.0.0.1:4180`**。後端僅綁定 `127.0.0.1`、檢查本機 `Host`/`Origin`，並只允許存取 Front Test 工作區內的產物。
 
-### 空白起步與發起測試
+### 三欄式介面、主題切換與發起測試
+- 採用 **`shadcn/ui`** 打造 **Light-first 白色優先**三欄式介面：可折疊左側導覽與歷史欄、中央詳情工作區，以及可隨時開啟的右側 **Ask AI** 抽屜。
+- 介面內隨時可切換 **Light / Dark / System** 主題與 **EN / 繁體中文** 語系。
 - 首次進入時介面完全空白，**不預載任何假資料或內建範例靶場**。
 - 可直接貼上正在執行的網址（如 `http://localhost:3000`）開始瀏覽器健檢，或填入本機專案路徑（如 `./your-app`）執行唯讀靜態掃描。
 - 執行期間透過 SSE 即時更新狀態與進度（`queued → running → passed | failed | error | cancelled`）。
@@ -198,14 +203,14 @@ Front Test 預設零設定即可開跑。若需要自訂爬取頁數上限、URL
 - **測試計畫與產出腳本（Plan）**：專案掃描模式下可直接檢視與複製 `plan.md` 與 `generated.spec.ts`（絕不寫入你的專案）。
 - **審查筆記（Notes，選用）**：可選填人工備註，僅存於 `~/.front-test/runs/<runId>/notes.md`，絕不觸碰目標專案。
 
-### 選用唯讀 AI 測試助手設定
-- 於 Run Detail 分頁或導覽列開啟 **AI 測試助手**（介面明確標示「選用 · 唯讀 · 僅分析報告不改碼」）。
-- 選擇供應商（**OpenAI**、**Anthropic**、**Google Gemini**、**OpenRouter**、**DeepSeek**、**Ollama**、**LM Studio** 或 **OpenAI 相容端點**）、模型與選填 Base URL。
+### Claude 風格選用唯讀 AI 測試助手
+- 支援獨立 **AI 測試助手全頁視圖**，亦可在檢視任何報告時透過 `⌘J` / `Ctrl+J` 喚出右側 **Ask AI** 抽屜（明確標示「選用 · 唯讀 · 僅分析報告不改碼」）。
+- 透過 **BYOK 設定視窗** 選擇供應商（**OpenAI**、**Anthropic**、**Google Gemini**、**OpenRouter**、**DeepSeek**、**Ollama**、**LM Studio** 或 **OpenAI 相容端點**）、模型與選填 Base URL。
 - **API Key 僅駐留記憶體**：非機密設定存於 `~/.front-test/config.json`（`0600`），而 API Key **僅存於目前伺服器行程記憶體、絕不寫入磁碟**；清空金鑰或重啟服務即立即清除。
-- 每次對話皆先展示 0 Token 確定性摘要，透明顯示呼叫的唯讀工具（`list_runs`、`get_run_summary`、`list_issues`、`get_issue`、`get_plan`、`diff_runs`）與 Token 用量／額度上限。
+- 回覆支援**安全 Markdown 渲染**與**可點擊問題 ID 晶片**（點擊直達對應問題）、**可折疊工具呼叫條**（透明呈現 `list_runs`、`get_run_summary`、`list_issues`、`get_issue`、`get_plan`、`diff_runs` 唯讀呼叫），並優先顯示 0 Token 確定性摘要與 Token 用量／額度上限。
 
-### 雙語切換
-- 隨時點擊頂部導覽列的 **EN / 繁體中文** 按鈕即時切換全介面語系；首次進入自動偵測瀏覽器語言並記憶偏好。
+### 主題與雙語切換
+- 隨時可切換 **Light / Dark / System** 主題與 **EN / 繁體中文** 介面語系；首次進入自動偵測瀏覽器設定並記憶偏好。
 
 ---
 

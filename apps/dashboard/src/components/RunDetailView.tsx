@@ -1,10 +1,25 @@
+import {
+  ArrowLeft,
+  Clock,
+  Download,
+  ExternalLink,
+  Loader2,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
-import { formatDateTime, formatDuration } from "../format";
-import { useI18n } from "../i18n";
-import { runDetailTabs, type Route } from "../panels/registry";
-import { isTerminalStatus, type RunDetailResponse, type RunStreamEvent } from "../types";
+import { api } from "@/api";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAssistant } from "@/context/AssistantContext";
+import { formatDateTime, formatDuration } from "@/format";
+import { useI18n } from "@/i18n";
+import { runDetailTabs, type Route } from "@/panels/registry";
+import { isTerminalStatus, type RunDetailResponse, type RunStreamEvent } from "@/types";
 import { StatusBadge } from "./Badges";
+import { useRuns } from "./RunsContext";
 
 interface ProgressLine {
   at: number;
@@ -14,13 +29,17 @@ interface ProgressLine {
 export function RunDetailView({
   runId,
   tab,
+  focusIssueId,
   navigate,
 }: {
   runId: string;
   tab: string | undefined;
+  focusIssueId?: string;
   navigate: (r: Route) => void;
 }) {
   const { t, lang } = useI18n();
+  const { setActiveDetail, refresh: refreshRuns, deleteRun } = useRuns();
+  const { setDrawerOpen, setActiveRunId } = useAssistant();
   const [detail, setDetail] = useState<RunDetailResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgressLine[]>([]);
@@ -29,17 +48,29 @@ export function RunDetailView({
     try {
       const data = await api.getRun(runId);
       setDetail(data);
+      setActiveDetail(data);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [runId]);
+  }, [runId, setActiveDetail]);
 
   useEffect(() => {
     setDetail(null);
     setProgress([]);
     void load();
-  }, [load]);
+    return () => {
+      setActiveDetail(null);
+    };
+  }, [load, setActiveDetail]);
+
+  // If a legacy #/runs/:id/assistant URL is visited, open the AI drawer automatically.
+  useEffect(() => {
+    if (tab === "assistant") {
+      setActiveRunId(runId);
+      setDrawerOpen(true);
+    }
+  }, [tab, runId, setActiveRunId, setDrawerOpen]);
 
   const status = detail?.run.status;
   const active = status !== undefined && !isTerminalStatus(status);
@@ -58,24 +89,33 @@ export function RunDetailView({
       if (event.type === "progress") {
         setProgress((prev) => [...prev.slice(-49), { at: Date.now(), message: event.message }]);
       } else if (event.type === "state") {
-        setDetail((prev) => (prev ? { ...prev, run: event.run } : prev));
+        setDetail((prev) => {
+          const next = prev ? { ...prev, run: event.run } : prev;
+          if (next) setActiveDetail(next);
+          return next;
+        });
       } else if (event.type === "end") {
         source.close();
         void load();
+        void refreshRuns();
       }
     };
     source.onerror = () => {
       source.close();
       void load();
+      void refreshRuns();
     };
     return () => source.close();
-  }, [active, runId, load]);
+  }, [active, runId, load, refreshRuns, setActiveDetail]);
 
   if (error && !detail) {
     return (
       <div className="flex flex-col items-start gap-3">
         <BackLink navigate={navigate} />
-        <div role="alert" className="w-full rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div
+          role="alert"
+          className="w-full rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
           {error}
         </div>
       </div>
@@ -83,138 +123,196 @@ export function RunDetailView({
   }
 
   if (!detail) {
-    return <p className="py-12 text-center text-sm text-slate-400">{t("common.loading")}</p>;
+    return (
+      <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>{t("common.loading")}</span>
+      </div>
+    );
   }
 
   const { run } = detail;
   const tabs = runDetailTabs.list().filter((d) => !d.isAvailable || d.isAvailable(detail));
-  const activeTab = tabs.find((d) => d.id === tab) ?? tabs[0];
+  const resolvedTabId =
+    focusIssueId && tabs.some((d) => d.id === "issues")
+      ? "issues"
+      : (tabs.find((d) => d.id === tab)?.id ?? tabs[0]?.id ?? "summary");
 
   const handleDelete = async () => {
     if (!globalThis.confirm(t("run.deleteConfirm"))) return;
     try {
-      await api.deleteRun(run.id);
+      await deleteRun(run.id);
       navigate({ panel: "runs" });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
 
+  const handleAskAi = () => {
+    setActiveRunId(run.id);
+    setDrawerOpen(true);
+  };
+
   return (
     <div className="flex flex-col gap-5">
       <BackLink navigate={navigate} />
 
-      <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={run.status} />
-            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-400">
-              {t(`runType.${run.type}`)}
-            </span>
-            <span className="font-mono text-[11px] text-slate-500">{run.id}</span>
-          </div>
-          <h1 className="mt-2 break-all font-mono text-lg font-bold text-slate-100">{run.target}</h1>
-          <p className="mt-1 text-xs text-slate-400">
-            {t("run.createdAt")}: {formatDateTime(run.createdAt, lang)} · {t("run.duration")}:{" "}
-            {formatDuration(run.durationMs)}
-          </p>
-          {run.error && (
-            <p role="alert" className="mt-2 rounded-lg bg-orange-500/10 px-3 py-2 text-xs text-orange-200">
-              {t("run.errorPrefix")} {run.error}
+      <Card>
+        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={run.status} />
+              <Badge variant="secondary" className="text-[10px] uppercase">
+                {t(`runType.${run.type}`)}
+              </Badge>
+              <span className="font-mono text-[11px] text-muted-foreground">{run.id}</span>
+            </div>
+
+            <h1 className="break-all font-mono text-lg font-semibold tracking-tight text-foreground">
+              {run.target}
+            </h1>
+
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5" />
+                {t("run.createdAt")}: {formatDateTime(run.createdAt, lang)}
+              </span>
+              <span>
+                {t("run.duration")}: {formatDuration(run.durationMs)}
+              </span>
             </p>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {detail.downloads.html && (
-            <a
-              href={detail.downloads.html}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-sky-500/60"
+
+            {run.error && (
+              <p
+                role="alert"
+                className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-900 dark:border-orange-800/60 dark:bg-orange-950/40 dark:text-orange-200"
+              >
+                {t("run.errorPrefix")} {run.error}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!active && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleAskAi}
+                className="gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:text-primary"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{t("run.askAi")}</span>
+              </Button>
+            )}
+
+            {detail.downloads.html && (
+              <Button variant="outline" size="sm" asChild className="gap-1.5 text-xs">
+                <a href={detail.downloads.html} target="_blank" rel="noreferrer">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>{t("run.download.html")}</span>
+                </a>
+              </Button>
+            )}
+            {detail.downloads.json && (
+              <Button variant="outline" size="sm" asChild className="gap-1.5 text-xs">
+                <a href={detail.downloads.json} download>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t("run.download.json")}</span>
+                </a>
+              </Button>
+            )}
+            {detail.downloads.junit && (
+              <Button variant="outline" size="sm" asChild className="gap-1.5 text-xs">
+                <a href={detail.downloads.junit} download>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t("run.download.junit")}</span>
+                </a>
+              </Button>
+            )}
+            {detail.downloads.sarif && (
+              <Button variant="outline" size="sm" asChild className="gap-1.5 text-xs">
+                <a href={detail.downloads.sarif} download>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t("run.download.sarif")}</span>
+                </a>
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void handleDelete()}
+              className="gap-1.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             >
-              {t("run.download.html")}
-            </a>
-          )}
-          {detail.downloads.json && (
-            <a
-              href={detail.downloads.json}
-              download
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-sky-500/60"
-            >
-              {t("run.download.json")}
-            </a>
-          )}
-          {detail.downloads.junit && (
-            <a
-              href={detail.downloads.junit}
-              download
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-sky-500/60"
-            >
-              {t("run.download.junit")}
-            </a>
-          )}
-          {detail.downloads.sarif && (
-            <a
-              href={detail.downloads.sarif}
-              download
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-sky-500/60"
-            >
-              {t("run.download.sarif")}
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={() => void handleDelete()}
-            className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-400 hover:border-rose-500/60 hover:text-rose-200"
-          >
-            {active ? t("run.cancelAndDelete") : t("common.delete")}
-          </button>
-        </div>
-      </header>
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{active ? t("run.cancelAndDelete") : t("common.delete")}</span>
+            </Button>
+          </div>
+        </CardHeader>
+      </Card>
 
       {active && (
-        <section aria-live="polite" className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4">
-          <p className="text-sm font-semibold text-sky-200">{t(`run.live.${run.status}`)}</p>
-          {progress.length > 0 && (
-            <ol className="mt-2 max-h-40 space-y-0.5 overflow-auto font-mono text-[11px] text-slate-400">
-              {progress.map((line, i) => (
-                <li key={`${line.at}-${i}`}>{line.message}</li>
-              ))}
-            </ol>
-          )}
-        </section>
+        <Card
+          aria-live="polite"
+          className="border-sky-200 bg-sky-50/60 dark:border-sky-800/60 dark:bg-sky-950/30"
+        >
+          <CardContent className="p-4">
+            <p className="flex items-center gap-2 text-sm font-medium text-sky-900 dark:text-sky-200">
+              <Loader2 className="h-4 w-4 animate-spin text-sky-600 dark:text-sky-400" />
+              <span>{t(`run.live.${run.status}`)}</span>
+            </p>
+            {progress.length > 0 && (
+              <ol className="mt-3 max-h-44 space-y-1 overflow-auto rounded-lg border border-sky-200/80 bg-background/80 p-3 font-mono text-[11px] text-muted-foreground dark:border-sky-800/40">
+                {progress.map((line, i) => (
+                  <li key={`${line.at}-${i}`}>{line.message}</li>
+                ))}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {!active && (
-        <>
-          <nav aria-label={t("run.tabsLabel")} className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
-            {tabs.map((d) => {
-              const selected = d.id === activeTab?.id;
-              const badge = d.badge?.(detail);
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  aria-current={selected ? "page" : undefined}
-                  onClick={() => navigate({ panel: "runs", runId: run.id, tab: d.id })}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
-                    selected
-                      ? "bg-sky-500/20 text-sky-200 ring-1 ring-sky-500/50"
-                      : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
-                  }`}
-                >
-                  {t(d.labelKey)}
-                  {badge !== undefined && (
-                    <span className="rounded-full bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
-                      {badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-          {activeTab?.render({ detail, refresh: () => void load(), navigate })}
-        </>
+        <Tabs
+          value={resolvedTabId}
+          onValueChange={(nextTab) =>
+            navigate({ panel: "runs", runId: run.id, tab: nextTab })
+          }
+          className="w-full"
+        >
+          <div className="overflow-x-auto pb-1">
+            <TabsList aria-label={t("run.tabsLabel")} className="h-auto flex-wrap justify-start gap-1">
+              {tabs.map((d) => {
+                const badge = d.badge?.(detail);
+                return (
+                  <TabsTrigger key={d.id} value={d.id} className="gap-1.5 text-xs sm:text-sm">
+                    <span>{t(d.labelKey)}</span>
+                    {badge !== undefined && (
+                      <span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground">
+                        {badge}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+          </div>
+
+          {tabs.map((d) => (
+            <TabsContent key={d.id} value={d.id} className="mt-4">
+              {d.id === resolvedTabId
+                ? d.render({
+                    detail,
+                    refresh: () => void load(),
+                    navigate,
+                    focusIssueId: d.id === "issues" ? focusIssueId : undefined,
+                  })
+                : null}
+            </TabsContent>
+          ))}
+        </Tabs>
       )}
     </div>
   );
@@ -223,12 +321,15 @@ export function RunDetailView({
 function BackLink({ navigate }: { navigate: (r: Route) => void }) {
   const { t } = useI18n();
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="sm"
       onClick={() => navigate({ panel: "runs" })}
-      className="self-start text-xs font-semibold text-sky-300 hover:text-sky-200"
+      className="-ml-2 self-start gap-1.5 text-xs text-muted-foreground hover:text-foreground"
     >
-      ← {t("run.back")}
-    </button>
+      <ArrowLeft className="h-3.5 w-3.5" />
+      <span>{t("run.back")}</span>
+    </Button>
   );
 }

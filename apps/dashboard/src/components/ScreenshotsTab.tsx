@@ -1,6 +1,17 @@
+import { ChevronLeft, ChevronRight, Image as ImageIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useI18n } from "../i18n";
-import type { RunDetailResponse, ScreenshotView } from "../types";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useI18n } from "@/i18n";
+import type { RunDetailResponse, ScreenshotView } from "@/types";
 
 export function ScreenshotsTab({ detail }: { detail: RunDetailResponse }) {
   const { t, tOr } = useI18n();
@@ -18,125 +29,135 @@ export function ScreenshotsTab({ detail }: { detail: RunDetailResponse }) {
     return [...map.entries()];
   }, [detail.screenshots]);
 
-  if (detail.screenshots.length === 0) {
-    return <p className="py-8 text-center text-sm text-slate-400">{t("screenshots.empty")}</p>;
+  const shots = detail.screenshots;
+  const activeShot = openIndex !== null ? shots[openIndex] ?? null : null;
+
+  useEffect(() => {
+    if (openIndex === null || shots.length <= 1) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight") {
+        setOpenIndex((prev) => (prev === null ? null : (prev + 1) % shots.length));
+      } else if (e.key === "ArrowLeft") {
+        setOpenIndex((prev) => (prev === null ? null : (prev - 1 + shots.length) % shots.length));
+      }
+    };
+    globalThis.addEventListener("keydown", onKey);
+    return () => globalThis.removeEventListener("keydown", onKey);
+  }, [openIndex, shots.length]);
+
+  if (shots.length === 0) {
+    return (
+      <Card className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
+        <ImageIcon className="h-5 w-5 opacity-60" />
+        <p>{t("screenshots.empty")}</p>
+      </Card>
+    );
   }
 
   const order = { desktop: 0, mobile: 1, other: 2 } as const;
 
   return (
-    <div className="flex flex-col gap-6">
-      {byPage.map(([page, shots]) => (
-        <section key={page} className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4">
-          <h3 className="mb-3 break-all font-mono text-xs text-slate-300">{page}</h3>
-          <div className="flex flex-wrap items-start gap-4">
-            {[...shots]
-              .sort((a, b) => order[a.viewport] - order[b.viewport])
-              .map((shot) => {
-                const index = detail.screenshots.indexOf(shot);
-                return (
-                  <figure key={shot.url} className={shot.viewport === "mobile" ? "w-40" : "min-w-0 flex-1"}>
-                    <button
-                      type="button"
-                      onClick={() => setOpenIndex(index)}
-                      className="block w-full overflow-hidden rounded-lg border border-slate-700 hover:border-sky-500/60"
-                      aria-label={t("screenshots.open", { label: shot.label })}
+    <div className="flex flex-col gap-5">
+      {byPage.map(([page, pageShots]) => (
+        <Card key={page}>
+          <CardHeader className="pb-3">
+            <CardTitle className="break-all font-mono text-xs font-medium text-muted-foreground">
+              {page}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-wrap items-start gap-4">
+              {[...pageShots]
+                .sort((a, b) => order[a.viewport] - order[b.viewport])
+                .map((shot) => {
+                  const index = shots.indexOf(shot);
+                  return (
+                    <figure
+                      key={shot.url}
+                      className={shot.viewport === "mobile" ? "w-44 shrink-0" : "min-w-0 flex-1"}
                     >
-                      <img src={shot.url} alt={shot.label} loading="lazy" className="w-full" />
-                    </button>
-                    <figcaption className="mt-1 text-[11px] text-slate-400">
-                      {tOr(`viewport.${shot.viewport}`, shot.viewport)}
-                    </figcaption>
-                  </figure>
-                );
-              })}
-          </div>
-        </section>
+                      <button
+                        type="button"
+                        onClick={() => setOpenIndex(index)}
+                        className="group block w-full overflow-hidden rounded-lg border border-border bg-muted/40 transition-all hover:border-primary/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                        aria-label={t("screenshots.open", { label: shot.label })}
+                      >
+                        <img
+                          src={shot.url}
+                          alt={shot.label}
+                          loading="lazy"
+                          className="w-full transition-transform duration-200 group-hover:scale-[1.01]"
+                        />
+                      </button>
+                      <figcaption className="mt-1.5 flex items-center gap-2">
+                        <Badge variant="secondary" className="text-[11px] font-normal">
+                          {tOr(`viewport.${shot.viewport}`, shot.viewport)}
+                        </Badge>
+                      </figcaption>
+                    </figure>
+                  );
+                })}
+            </div>
+          </CardContent>
+        </Card>
       ))}
 
-      {openIndex !== null && detail.screenshots[openIndex] && (
-        <Lightbox
-          shots={detail.screenshots}
-          index={openIndex}
-          onIndex={setOpenIndex}
-          onClose={() => setOpenIndex(null)}
-        />
-      )}
-    </div>
-  );
-}
-
-function Lightbox({
-  shots,
-  index,
-  onIndex,
-  onClose,
-}: {
-  shots: ScreenshotView[];
-  index: number;
-  onIndex: (i: number) => void;
-  onClose: () => void;
-}) {
-  const { t } = useI18n();
-  const shot = shots[index];
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight") onIndex((index + 1) % shots.length);
-      if (e.key === "ArrowLeft") onIndex((index - 1 + shots.length) % shots.length);
-    };
-    globalThis.addEventListener("keydown", onKey);
-    return () => globalThis.removeEventListener("keydown", onKey);
-  }, [index, shots.length, onIndex, onClose]);
-
-  if (!shot) return null;
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={shot.label}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-slate-950/95 p-4"
-      onClick={onClose}
-    >
-      <div className="flex w-full max-w-6xl items-center justify-between gap-2 text-xs text-slate-300">
-        <span className="truncate font-mono">{shot.label}</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg border border-slate-700 px-3 py-1 font-semibold hover:border-sky-500/60"
+      <Dialog open={activeShot !== null} onOpenChange={(open) => !open && setOpenIndex(null)}>
+        <DialogContent
+          closeLabel={t("common.close")}
+          className="max-w-5xl gap-4 p-4 sm:p-6"
         >
-          {t("common.close")}
-        </button>
-      </div>
-      <img
-        src={shot.url}
-        alt={shot.label}
-        onClick={(e) => e.stopPropagation()}
-        className="max-h-[85vh] max-w-full rounded-lg border border-slate-700 object-contain"
-      />
-      {shots.length > 1 && (
-        <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => onIndex((index - 1 + shots.length) % shots.length)}
-            className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-200 hover:border-sky-500/60"
-          >
-            ← {t("common.previous")}
-          </button>
-          <span className="px-2 py-1 font-mono text-xs text-slate-400">
-            {index + 1} / {shots.length}
-          </span>
-          <button
-            type="button"
-            onClick={() => onIndex((index + 1) % shots.length)}
-            className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-200 hover:border-sky-500/60"
-          >
-            {t("common.next")} →
-          </button>
-        </div>
-      )}
+          {activeShot && openIndex !== null && (
+            <>
+              <DialogHeader className="pr-8">
+                <DialogTitle className="truncate font-mono text-sm font-medium">
+                  {activeShot.label}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  {tOr(`viewport.${activeShot.viewport}`, activeShot.viewport)}
+                  {activeShot.page ? ` · ${activeShot.page}` : ""}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="flex max-h-[75vh] items-center justify-center overflow-auto rounded-lg border border-border bg-muted/40 p-2">
+                <img
+                  src={activeShot.url}
+                  alt={activeShot.label}
+                  className="max-h-[72vh] max-w-full rounded object-contain"
+                />
+              </div>
+
+              {shots.length > 1 && (
+                <div className="flex items-center justify-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setOpenIndex((openIndex - 1 + shots.length) % shots.length)}
+                    className="gap-1"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    <span>{t("common.previous")}</span>
+                  </Button>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {t("screenshots.counter", { current: openIndex + 1, total: shots.length })}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setOpenIndex((openIndex + 1) % shots.length)}
+                    className="gap-1"
+                  >
+                    <span>{t("common.next")}</span>
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -57,12 +57,12 @@ front-test ui
 ```
 
 Opens **`http://127.0.0.1:4180`** (bound to loopback only):
-- **Clean empty state** — starts blank with zero preloaded mock data or demo clutter; paste a URL to audit or a local project path to scan.
+- **Light-first `shadcn/ui` three-pane workspace** — crisp white default with instant **Light / Dark / System** theme toggle, left run-history rail, focused main workspace, and clean empty state (zero preloaded mock data).
 - **Run history & live progress** — watch SSE state transitions (`queued → running → passed | failed | error | cancelled`), delete individual runs, or clean history.
 - **Run-to-Run Diff & CI downloads** — compare any two runs (`new` / `fixed` / `persisting`), view desktop vs. mobile screenshots side by side, and download `report.html`, `report.json`, `report.junit.xml`, or `report.sarif.json`.
 - **Copy as Prompt (no API key required)** — one click on any finding copies a size-capped, secret-redacted Markdown evidence bundle ready to paste into your favorite AI IDE or chat tool.
-- **Optional Read-Only AI Assistant** — toggle in the UI with BYOK settings (API key stays in process memory only) to triage issues, group duplicates, and ask questions over reports.
-- **Instant EN / 繁體中文 toggle** — top-bar language switcher with automatic locale detection.
+- **Claude-style Optional Read-Only AI Assistant** — open the full-page view or toggle the right-side **Ask AI** drawer anytime with `⌘J` / `Ctrl+J`. Features safe Markdown rendering with clickable issue ID chips, collapsible tool-call strips, and a **BYOK settings modal** (API key stays in process memory only).
+- **Instant EN / 繁體中文 toggle** — language switcher with automatic locale detection.
 
 ---
 
@@ -85,18 +85,18 @@ pnpm link --global
 
 ## CLI Quick Reference
 
-All commands accept `--lang en|zh-TW` and `--json`. Exit codes follow the standard CI contract: **`0`** = passed, **`1`** = issues exceeded threshold, **`2`** = error / invalid usage.
+All commands accept `--lang en|zh-TW`, `--json`, and `--no-color` (also respects the `NO_COLOR` environment variable). Exit codes follow the standard CI contract: **`0`** = passed, **`1`** = issues exceeded threshold, **`2`** = error / invalid usage.
 
 | Command | Purpose |
 |---|---|
 | `front-test run <url \| dir>` | Audit a live URL (`http://` / `https://`) or run a read-only scan on a local project. Supports `--config`, `--sitemap`, `--urls`, `--max-pages`, `--timeout`, `--diff <baseRunId>`, `--fail-on <any\|new\|severity>`, `--step-summary`, `--out <dir>` (refused inside target project). |
 | `front-test plan <dir>` (alias `scan`) | 0-token read-only static scan generating `plan.md` and `generated.spec.ts` in the Front Test workspace. |
 | `front-test runs` | List run history, statuses, durations, and issue counts (`--limit`, `--status`, `--type`). |
-| `front-test show <runId>` | Print a past run's summary, issues, and artifact locations. |
+| `front-test show <runId>` | Print a past run's summary, filtered issues (`--issues`, `--severity <level>`), AI prompt bundle (`--prompt <issueId\|all>`), and artifact locations. |
 | `front-test diff <baseRunId> <headRunId>` | Compare two runs by stable issue fingerprint (`new` / `fixed` / `persisting`). |
 | `front-test clean` | Prune stored runs in `$FRONT_TEST_HOME` / `~/.front-test` (`--all`, `--older-than <days>`, `--keep <n>`, default keeps latest 50). |
 | `front-test ui` (alias `dashboard`) | Launch the bilingual local web UI at `http://127.0.0.1:4180` (`--port <n>`). |
-| `front-test chat [runId]` | Optional read-only BYOK AI assistant over your stored reports (off by default; prints setup instructions if unconfigured). |
+| `front-test chat [runId]` | Optional read-only BYOK AI assistant over your stored reports (off by default; interactive REPL supports `/run <id>`, `/runs`, `/usage`, `/clear`, `/help`, `/exit`). |
 | `front-test check [dir]` | Read-only test-integrity & personal-path leak scanner (`--staged`, `--base <ref>`, default `--all`). |
 | `front-test diagnose -- --session <id> -- <args>` | Budget-capped browser diagnosis helper (`<= 10` steps, `<= 2` snapshots; marks `UNVERIFIED` on cap). |
 | `front-test --help` | Print full CLI usage, flags, and examples. |

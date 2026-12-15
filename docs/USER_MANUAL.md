@@ -70,7 +70,7 @@ Your project directory stays 100% untouched (identical tree SHA-256 before and a
 front-test ui
 ```
 
-Opens **`http://127.0.0.1:4180`**. It starts with a clean empty state (no preloaded fake runs), lets you paste any URL or local project path, inspect live SSE progress, compare runs, copy Markdown prompts, or chat with the optional read-only AI assistant.
+Opens **`http://127.0.0.1:4180`** with a light-first `shadcn/ui` three-pane layout and Light / Dark / System theme toggle. It starts with a clean empty state (no preloaded fake runs), lets you paste any URL or local project path, inspect live SSE progress, compare runs, copy Markdown prompts, or open the Claude-style read-only AI assistant (`⌘J` / `Ctrl+J`).
 
 ---
 
@@ -91,14 +91,17 @@ Opens **`http://127.0.0.1:4180`**. It starts with a clean empty state (no preloa
 | `front-test run <url \| dir>` | Audit a running `http(s)://` URL or scan a local project directory (read-only). | `--config <file>`, `--sitemap <url\|file>`, `--urls <file>`, `--max-pages <n>`, `--timeout <ms>`, `--diff <baseRunId>`, `--fail-on <any\|new\|critical\|serious\|moderate\|minor\|none>`, `--step-summary`, `--out <dir>`, `--no-integrity`, `--lang <en\|zh-TW>`, `--json` |
 | `front-test plan <dir>`<br>(alias `front-test scan <dir>`) | Static 0-token read-only project scanner. Detects framework, routes, forms, buttons, test selectors, and API endpoints; writes `plan.md` & `generated.spec.ts` to the Front Test workspace. | `--out <dir>`, `--lang <en\|zh-TW>`, `--json` |
 | `front-test runs` | List stored runs (newest first) with status, type, duration, and severity breakdown. | `--limit <n>` (default `20`), `--status <status>`, `--type <url\|project>`, `--lang <en\|zh-TW>`, `--json` |
-| `front-test show <runId>` | Display a stored run's metadata, summary, issues, and report paths. | `--lang <en\|zh-TW>`, `--json` |
-| `front-test diff <baseRunId> <headRunId>` | Compare two runs by stable issue `fingerprint` and list **new**, **fixed**, and **persisting** issues. | `--lang <en\|zh-TW>`, `--json` |
-| `front-test clean` | Delete old runs from `$FRONT_TEST_HOME` / `~/.front-test`. Never deletes active `queued`/`running` runs unless `--all` is passed. | `--all`, `--older-than <days>`, `--keep <n>` (default keeps latest `50`), `--lang <en\|zh-TW>`, `--json` |
+| `front-test show <runId>` | Display a stored run's metadata, summary, filtered issues, AI prompt bundle, and report paths. | `--issues`, `--severity <level>`, `--prompt <issueId\|all>`, `--limit <n>`, `--lang <en\|zh-TW>`, `--json`, `--no-color` |
+| `front-test diff <baseRunId> <headRunId>` | Compare two runs by stable issue `fingerprint` and list **new**, **fixed**, and **persisting** issues. | `--lang <en\|zh-TW>`, `--json`, `--no-color` |
+| `front-test clean` | Delete old runs from `$FRONT_TEST_HOME` / `~/.front-test`. Never deletes active `queued`/`running` runs unless `--all` is passed. | `--all`, `--older-than <days>`, `--keep <n>` (default keeps latest `50`), `--lang <en\|zh-TW>`, `--json`, `--no-color` |
 | `front-test ui`<br>(alias `front-test dashboard`) | Start the local bilingual web UI (`127.0.0.1` loopback only). | `--port <n>` (default `4180` or `DASHBOARD_PORT`), `--lang <en\|zh-TW>` |
-| `front-test chat [runId]` | Start an interactive session (or single-turn query) with the optional, strictly read-only BYOK AI assistant over your stored runs. Off by default; prints plain-text setup instructions when unconfigured. | `--message <text>`, `--lang <en\|zh-TW>`, `--json` |
+| `front-test chat [runId]` | Start an interactive REPL (`/run <id>`, `/runs`, `/usage`, `/clear`, `/help`, `/exit`) or single-turn query with the optional, strictly read-only BYOK AI assistant over your stored runs. Off by default; prints plain-text setup instructions when unconfigured. | `-m, --message <text>`, `--lang <en\|zh-TW>`, `--json`, `--no-color` |
 | `front-test check [dir]` | Run the read-only test-integrity & personal-path leak scanner (`scripts/check-test-integrity.mjs`). Defaults to `--all`. | `--staged`, `--base <ref>`, `--lang <en\|zh-TW>` |
 | `front-test diagnose -- --session <id> -- <args>` | Budget-capped browser diagnosis helper (`<= 10` steps, `<= 2` snapshots; stops and marks `UNVERIFIED` when capped). | `--session <id>`, `-- <playwright args>` |
 | `front-test --help` | Print full CLI help in the active language. | `--lang <en\|zh-TW>` |
+
+### Output Color Control
+- Pass `--no-color` on any CLI command or set the standard `NO_COLOR` environment variable to disable ANSI color codes cleanly for CI logs and pipes.
 
 ### Language Selection (CLI & Reports)
 
@@ -182,7 +185,9 @@ Front Test works with zero configuration. When you want custom crawl limits, URL
 
 Run `front-test ui` (or `front-test ui --port 4200`) and open **`http://127.0.0.1:4180`**. The server binds strictly to `127.0.0.1` with loopback `Host`/`Origin` validation and serves artifacts exclusively from your Front Test workspace.
 
-### Clean Empty Start & Launching Runs
+### Three-Pane Workspace, Theme & Launching Runs
+- Built with **`shadcn/ui`** in a **light-first** white theme, featuring a collapsible left sidebar (navigation & run history), a central detail workspace, and an optional right-side **Ask AI** drawer.
+- Switch between **Light / Dark / System** themes and **EN / 繁體中文** anytime from the shell controls.
 - When no runs exist yet, the home view starts completely blank — **no preloaded mock runs or reference-app clutter**.
 - Enter a live URL (`http://localhost:3000`) to run a full browser audit, or enter a local directory path (`./your-app`) for a read-only project scan.
 - Active runs stream progress in real time via SSE (`queued → running → passed | failed | error | cancelled`).
@@ -199,14 +204,14 @@ Run `front-test ui` (or `front-test ui --port 4200`) and open **`http://127.0.0.
 - **Plan & Generated Spec** (for project scans): View and copy `plan.md` and `generated.spec.ts` directly from the UI (never written to your project).
 - **Notes (Optional)**: Record optional reviewer notes — saved strictly inside `~/.front-test/runs/<runId>/notes.md`, never in your project.
 
-### Optional Read-Only AI Test Assistant in the UI
-- Open the **AI Assistant** panel/tab (clearly labeled *Optional · Read-Only · Analyzes reports only, never edits code*).
-- Choose a provider (**OpenAI**, **Anthropic**, **Google Gemini**, **OpenRouter**, **DeepSeek**, **Ollama**, **LM Studio**, or **OpenAI-compatible**), model, and optional base URL.
+### Claude-Style Optional Read-Only AI Test Assistant in the UI
+- Access the assistant either in the dedicated **AI Assistant** full-page view or via the right-side **Ask AI** drawer (`⌘J` / `Ctrl+J`) while inspecting any run (clearly labeled *Optional · Read-Only · Analyzes reports only, never edits code*).
+- Open the **BYOK Settings Modal** to choose a provider (**OpenAI**, **Anthropic**, **Google Gemini**, **OpenRouter**, **DeepSeek**, **Ollama**, **LM Studio**, or **OpenAI-compatible**), model, and optional base URL.
 - **Memory-only API Key**: Non-secret preferences are saved to `~/.front-test/config.json` (`0600`), while the API key you enter is kept **only in process memory** for the current session and is **never written to disk**. Clearing the key or restarting the server removes it immediately.
-- Every chat response shows the 0-token deterministic run summary first, lists the exact read-only tool calls made (`list_runs`, `get_run_summary`, `list_issues`, `get_issue`, `get_plan`, `diff_runs`), and displays token usage against your session cap.
+- Responses render with **safe Markdown** and **clickable issue ID chips** (jumping straight to the matching finding), show **collapsible tool-call strips** for the read-only tools used (`list_runs`, `get_run_summary`, `list_issues`, `get_issue`, `get_plan`, `diff_runs`), start with the 0-token deterministic summary, and track token usage against your session cap.
 
-### Language Switching
-- Click the **EN / 繁體中文** switcher in the top bar at any time. The UI auto-detects `navigator.language` on first visit and remembers your choice.
+### Theme & Language Switching
+- Toggle **Light / Dark / System** theme and **EN / 繁體中文** language at any time. The UI auto-detects `navigator.language` on first visit and remembers your preferences.
 
 ---
 

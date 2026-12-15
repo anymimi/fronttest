@@ -161,19 +161,48 @@
     "planMdDesc": "含路由矩陣與品質守門的測試計畫",
     "specDesc": "可自行複製到你測試資料夾的 Playwright 測試檔（絕不寫入你的專案）"
   },
+  "evidence": {
+    "promptFooter": "_請說明此問題的可能根因，並提出精簡、最小幅度的修正建議（僅供參考，不自動套用）。_"
+  },
   "cli": {
-    "help": "Front Test — 只產出報告的前端測試工具（絕不修改你的專案）\n\n用法：\n  front-test <指令> [選項]\n\n指令：\n  run <網址|資料夾>       測試執行中的網站（http/https）或掃描本機專案\n  plan <資料夾>           0 Token 靜態掃描：產生測試計畫與 Playwright 測試檔（別名：scan）\n  runs                   列出執行歷史與狀態\n  show <runId>           顯示某次執行的摘要與問題\n  diff <基準> <目標>      依問題指紋比對兩次執行（新增／已修復／持續存在）\n  clean                  刪除舊的執行紀錄（預設保留最新 50 筆）\n  chat [runId]           選用唯讀 AI 測試助手（預設關閉，自備金鑰 BYOK）\n  ui                     開啟本機網頁介面（http://127.0.0.1:4180）\n  check [資料夾]          唯讀測試完整性掃描（skip/only/空測試、抑制註解）\n  diagnose [...參數]      有上限的瀏覽器診斷輔助工具\n\n選項：\n  --lang <en|zh-TW>      輸出語言（預設依 FRONT_TEST_LANG，其次為系統語系）\n  --json                 輸出機器可讀的 JSON\n  --config <檔案>         指定 front-test.config.json 路徑（唯讀）\n  --max-pages <n>        最多檢查的同源頁數（預設 3）\n  --timeout <ms>         每頁載入逾時（預設 20000）\n  --sitemap <來源>        從 sitemap.xml 網址或檔案探索頁面\n  --urls <檔案>           從換行分隔的檔案載入網址清單\n  --diff <baseRunId>     與指定基準執行比對差異\n  --fail-on <模式>        失敗策略：any|new（或嚴重度：critical|serious|moderate|minor|none）\n  --step-summary         若設有 $GITHUB_STEP_SUMMARY，寫入 CI Markdown 摘要\n  --out <資料夾>          另外複製報告檔到指定資料夾（不允許位於目標專案內）\n  --no-integrity         run <資料夾>：略過測試完整性掃描\n  runs：  --limit <n> --status <狀態> --type <url|project>\n  clean： --all | --older-than <天數> | --keep <n>\n  chat：  --message <文字>（單輪提問；省略則進入互動對話）\n  ui：    --port <n>\n  -h, --help             顯示本說明\n\n結束代碼：0 通過 · 1 發現問題 · 2 錯誤\n資料目錄：$FRONT_TEST_HOME 或 ~/.front-test\n\n範例：\n  front-test run http://localhost:3000\n  front-test run https://example.com --sitemap ./sitemap.xml --max-pages 10\n  front-test run http://localhost:3000 --diff <baseId> --fail-on new --step-summary\n  front-test plan ./your-app\n  front-test diff <baseId> <headId>\n  front-test chat <runId>",
+    "help": "Front Test — 只產出報告的前端測試工具（絕不修改你的專案）\n\n用法：\n  front-test <指令> [選項]\n\n指令：\n  run <網址|資料夾>       測試執行中的網站（http/https）或掃描本機專案\n  plan <資料夾>           0 Token 靜態掃描：產生測試計畫與 Playwright 測試檔（別名：scan）\n  runs                   列出執行歷史與狀態\n  show <runId>           顯示執行摘要、篩選問題，或輸出脫敏 AI 提示詞證據包\n  diff <基準> <目標>      依問題指紋比對兩次執行（新增／已修復／持續存在）\n  clean                  刪除舊的執行紀錄（預設保留最新 50 筆）\n  chat [runId]           選用唯讀 AI 測試助手（預設關閉，自備金鑰 BYOK）\n  ui                     開啟本機網頁介面（http://127.0.0.1:4180）\n  check [資料夾]          唯讀測試完整性掃描（skip/only/空測試、抑制註解）\n  diagnose [...參數]      有上限的瀏覽器診斷輔助工具\n\n選項：\n  --lang <en|zh-TW>      輸出語言（預設依 FRONT_TEST_LANG，其次為系統語系）\n  --json                 輸出機器可讀的 JSON（純淨 stdout，無進度雜訊）\n  --no-color             停用 ANSI 色彩（亦遵守 NO_COLOR 環境變數）\n  --config <檔案>         指定 front-test.config.json 路徑（唯讀）\n  --max-pages <n>        最多檢查的同源頁數（預設 3）\n  --timeout <ms>         每頁載入逾時（預設 20000）\n  --sitemap <來源>        從 sitemap.xml 網址或檔案探索頁面\n  --urls <檔案>           從換行分隔的檔案載入網址清單\n  --diff <baseRunId>     與指定基準執行比對差異\n  --fail-on <模式>        失敗策略：any|new（或嚴重度：critical|serious|moderate|minor|none）\n  --step-summary         若設有 $GITHUB_STEP_SUMMARY，寫入 CI Markdown 摘要\n  --out <資料夾>          另外複製報告檔到指定資料夾（不允許位於目標專案內）\n  --no-integrity         run <資料夾>：略過測試完整性掃描\n  runs：  --limit <n> --status <狀態> --type <url|project>\n  show：  --issues --severity <嚴重度> --prompt <issueId|all> --limit <n>\n  clean： --all | --older-than <天數> | --keep <n>\n  chat：  -m, --message <文字>（單輪提問；省略則進入互動模式：/help、/run <id>、/exit）\n  ui：    --port <n>\n  -h, --help             顯示本說明\n\n結束代碼：0 通過 · 1 發現問題 · 2 錯誤\n資料目錄：$FRONT_TEST_HOME 或 ~/.front-test\n\n範例：\n  front-test run http://localhost:3000\n  front-test run https://example.com --sitemap ./sitemap.xml --max-pages 10\n  front-test run http://localhost:3000 --diff <baseId> --fail-on new --step-summary\n  front-test plan ./your-app\n  front-test show <runId> --severity serious\n  front-test show <runId> --prompt iss-001\n  front-test diff <baseId> <headId>\n  front-test chat <runId>",
+    "phase": {
+      "discover": "探索",
+      "launch": "瀏覽器",
+      "page": "頁面",
+      "plan": "掃描",
+      "integrity": "完整性",
+      "report": "報告"
+    },
     "run": {
       "heading": "=== Front Test 結果 ===",
+      "summaryTitle": "Front Test — 執行摘要",
       "started": "執行 {id} 已開始",
       "cancelling": "正在取消執行…",
       "errorLabel": "錯誤",
       "noIssues": "未發現問題。",
-      "moreIssues": "…另有 {count} 項（請見 HTML 報告）",
+      "topIssues": "關鍵問題（顯示 {shown} / {total} 項）：",
+      "moreIssues": "…另有 {count} 項（執行 `front-test show {runId} --issues` 或開啟 HTML 報告查看）",
       "reports": "報告（Front Test 工作區）：",
       "reportOnly": "你的專案未被修改。",
       "exported": "已複製 {count} 個檔案到 {dir}",
-      "stepSummaryWritten": "已寫入 Markdown 摘要至 $GITHUB_STEP_SUMMARY"
+      "stepSummaryWritten": "已寫入 Markdown 摘要至 $GITHUB_STEP_SUMMARY",
+      "severityBreakdown": "嚴重度分布",
+      "totalSuffix": "（合計：{total}）",
+      "exitHint": "（結束碼 {code}）",
+      "nextSteps": "下一步建議：",
+      "nextShow": "檢視完整執行摘要",
+      "nextShowIssues": "列出全部問題",
+      "nextPrompt": "輸出 {id} 的脫敏 AI 提示詞證據包",
+      "nextChat": "使用唯讀 AI 助手分析本次報告"
+    },
+    "show": {
+      "issuesHeading": "{runId} 的問題清單（{shown}/{total}）",
+      "severityFilter": "嚴重度篩選：{levels}",
+      "noMatchingIssues": "沒有符合目前篩選條件的問題。",
+      "promptHint": "提示：取得脫敏 AI 提示詞請執行：{cmd}",
+      "promptAllEmpty": "沒有符合條件的問題可產生提示詞。",
+      "noReport": "此執行尚未產生 report.json（狀態：{status}）。"
     },
     "diff": {
       "heading": "=== Front Test 執行差異比對 ===",
@@ -190,9 +219,22 @@
       "disabledGuide": "若要啟用，請於環境變數設定 API 金鑰（絕不寫入磁碟）：\n  export FRONT_TEST_LLM_PROVIDER=openai      # openai | anthropic | gemini | openrouter | deepseek | ollama\n  export FRONT_TEST_LLM_API_KEY=<你的金鑰>    # 本機 ollama 免填\n  front-test chat [runId]\n\n此助手僅讀取精簡後的測試報告，絕不修改你的程式碼。",
       "ready": "Front Test AI 測試助手（{provider}/{model}）— 唯讀模式，僅分析測試報告。",
       "focusRun": "鎖定執行：{runId}（{status}，{totalIssues} 個問題）",
-      "promptHint": "請輸入問題（輸入 exit 離開）：",
+      "promptHint": "請輸入問題，或輸入 /help 查看指令（/run <id>、/runs、/usage、/clear、/exit）：",
       "toolsUsed": "已呼叫工具：{tools}",
-      "usage": "Token 用量：{total}（輸入 {input} / 輸出 {output}，本次對話累計 {session}）"
+      "readOnlyToolsUsed": "[唯讀] 已呼叫工具：{tools}",
+      "usage": "Token 用量：{total}（輸入 {input} / 輸出 {output}，本次對話累計 {session}）",
+      "estimatedTag": "（估算）",
+      "usageWithBudget": "Token 用量：{total}{estimated}（輸入 {input} / 輸出 {output}，本次對話 {session}/{maxSession}）",
+      "replHelp": "互動指令：\n  /help            顯示此說明\n  /run <runId>     切換鎖定的測試報告（或 /run clear 取消鎖定）\n  /runs            列出最近的執行紀錄\n  /usage           查看本次對話 Token 用量與上限\n  /clear           清除對話紀錄並重設本次用量計數\n  /exit            離開對話",
+      "switchedRun": "已切換報告：{runId}（{status}，{totalIssues} 個問題）",
+      "clearedRun": "已取消鎖定單一報告（改為跨報告查詢）。",
+      "currentRun": "目前鎖定的報告：{runId}",
+      "noFocusedRun": "目前未鎖定特定報告。可用 /run <runId> 或 /runs 查看可用紀錄。",
+      "clearedHistory": "已清除對話紀錄並重設 Token 計數。",
+      "sessionUsage": "本次對話累計：{tokens}/{maxSession} tokens（{turns} 輪）",
+      "unknownSlash": "未知指令：{command}。輸入 /help 查看可用指令。",
+      "turnError": "對話錯誤：{message}",
+      "bye": "已離開對話。"
     },
     "plan": {
       "planFile": "測試計畫",
@@ -204,7 +246,14 @@
       "home": "資料目錄：{home}",
       "heading": "{home} 中共有 {count} 筆執行紀錄",
       "issues": "問題",
-      "legend": "問題數：合計（嚴重/重大/中等/輕微）"
+      "legend": "問題數：合計（嚴重/重大/中等/輕微）",
+      "colId": "執行 ID",
+      "colStatus": "狀態",
+      "colType": "類型",
+      "colDuration": "耗時",
+      "colIssues": "問題",
+      "colTarget": "目標",
+      "nextHint": "提示：檢視單次執行請輸入：{cmd}"
     },
     "clean": {
       "result": "已刪除 {deleted} 筆執行紀錄；剩餘 {kept} 筆。"
@@ -220,12 +269,14 @@
       "unknownFlag": "未知選項：{flag}",
       "invalidNumber": "{flag} 的數值無效：{value}",
       "invalidFailOn": "--fail-on 的值「{value}」無效（可用：{allowed}）",
+      "invalidSeverity": "--severity 的值「{value}」無效（可用：{allowed}）",
       "runTargetRequired": "請提供網址（http:// 或 https://）或專案資料夾。",
       "planNeedsDir": "plan 需要本機專案資料夾，而非網址。請改用：front-test run <網址>",
       "targetNotFound": "目標資料夾不存在：{target}",
       "runIdRequired": "請提供執行 ID（參見：front-test runs）",
       "diffArgsRequired": "請提供兩個執行 ID：front-test diff <基準ID> <目標ID>",
       "runNotFound": "找不到執行紀錄：{id}",
+      "issueNotFound": "在執行 {runId} 中找不到問題「{id}」（請執行 `front-test show {runId} --issues` 查看問題編號）",
       "configError": "設定檔錯誤：{message}",
       "uiMissing": "此 Front Test 副本未安裝網頁介面（缺少 apps/dashboard）。",
       "unknownCommand": "未知指令：{command}",

@@ -161,19 +161,48 @@
     "planMdDesc": "Test plan with route matrix and quality gates",
     "specDesc": "Playwright spec you may copy into your own tests (never written to your project)"
   },
+  "evidence": {
+    "promptFooter": "_Explain the likely root cause of this finding and propose a concise, minimal fix (suggestion only)._"
+  },
   "cli": {
-    "help": "Front Test — report-only front-end testing (it never modifies your project)\n\nUsage:\n  front-test <command> [options]\n\nCommands:\n  run <url|dir>        Audit a running site (http/https) or scan a local project\n  plan <dir>           Static 0-token scan: test plan + Playwright spec (alias: scan)\n  runs                 List run history and status\n  show <runId>         Show a run's summary and issues\n  diff <base> <head>   Compare two runs by issue fingerprint (new / fixed / persisting)\n  clean                Delete old runs (default: keep the latest 50)\n  chat [runId]         Optional read-only AI assistant over reports (off by default, BYOK)\n  ui                   Open the local web UI (http://127.0.0.1:4180)\n  check [dir]          Read-only test-integrity scan (skip/only/empty tests, suppressions)\n  diagnose [...args]   Capped browser diagnosis helper\n\nOptions:\n  --lang <en|zh-TW>    Output language (default: FRONT_TEST_LANG, then system locale)\n  --json               Machine-readable JSON output\n  --config <file>      Path to front-test.config.json (read-only)\n  --max-pages <n>      Max same-origin pages to audit (default 3)\n  --timeout <ms>       Per-page navigation timeout (default 20000)\n  --sitemap <src>      Discover URLs from a sitemap.xml URL or file\n  --urls <file>        Discover URLs from a newline-delimited file\n  --diff <baseRunId>   Compare this run against a baseline run\n  --fail-on <mode>     Failure policy: any|new (or severity: critical|serious|moderate|minor|none)\n  --step-summary       Write CI Markdown summary to $GITHUB_STEP_SUMMARY when set\n  --out <dir>          Also copy the report files to <dir> (refused inside the target project)\n  --no-integrity       run <dir>: skip the test-integrity scan\n  runs:  --limit <n> --status <s> --type <url|project>\n  clean: --all | --older-than <days> | --keep <n>\n  chat:  --message <text> (single turn; omit for interactive prompt)\n  ui:    --port <n>\n  -h, --help           Show this help\n\nExit codes: 0 passed · 1 issues found · 2 error\nData directory: $FRONT_TEST_HOME or ~/.front-test\n\nExamples:\n  front-test run http://localhost:3000\n  front-test run https://example.com --sitemap ./sitemap.xml --max-pages 10\n  front-test run http://localhost:3000 --diff <baseId> --fail-on new --step-summary\n  front-test plan ./your-app\n  front-test diff <baseId> <headId>\n  front-test chat <runId>",
+    "help": "Front Test — report-only front-end testing (it never modifies your project)\n\nUsage:\n  front-test <command> [options]\n\nCommands:\n  run <url|dir>        Audit a running site (http/https) or scan a local project\n  plan <dir>           Static 0-token scan: test plan + Playwright spec (alias: scan)\n  runs                 List run history and status\n  show <runId>         Show a run's summary, filtered issues, or AI prompt bundle\n  diff <base> <head>   Compare two runs by issue fingerprint (new / fixed / persisting)\n  clean                Delete old runs (default: keep the latest 50)\n  chat [runId]         Optional read-only AI assistant over reports (off by default, BYOK)\n  ui                   Open the local web UI (http://127.0.0.1:4180)\n  check [dir]          Read-only test-integrity scan (skip/only/empty tests, suppressions)\n  diagnose [...args]   Capped browser diagnosis helper\n\nOptions:\n  --lang <en|zh-TW>    Output language (default: FRONT_TEST_LANG, then system locale)\n  --json               Machine-readable JSON output (clean stdout, no progress noise)\n  --no-color           Disable ANSI colors (also respects NO_COLOR env var)\n  --config <file>      Path to front-test.config.json (read-only)\n  --max-pages <n>      Max same-origin pages to audit (default 3)\n  --timeout <ms>       Per-page navigation timeout (default 20000)\n  --sitemap <src>      Discover URLs from a sitemap.xml URL or file\n  --urls <file>        Discover URLs from a newline-delimited file\n  --diff <baseRunId>   Compare this run against a baseline run\n  --fail-on <mode>     Failure policy: any|new (or severity: critical|serious|moderate|minor|none)\n  --step-summary       Write CI Markdown summary to $GITHUB_STEP_SUMMARY when set\n  --out <dir>          Also copy the report files to <dir> (refused inside the target project)\n  --no-integrity       run <dir>: skip the test-integrity scan\n  runs:  --limit <n> --status <s> --type <url|project>\n  show:  --issues --severity <level> --prompt <issueId|all> --limit <n>\n  clean: --all | --older-than <days> | --keep <n>\n  chat:  -m, --message <text> (single turn; omit for REPL: /help, /run <id>, /exit)\n  ui:    --port <n>\n  -h, --help           Show this help\n\nExit codes: 0 passed · 1 issues found · 2 error\nData directory: $FRONT_TEST_HOME or ~/.front-test\n\nExamples:\n  front-test run http://localhost:3000\n  front-test run https://example.com --sitemap ./sitemap.xml --max-pages 10\n  front-test run http://localhost:3000 --diff <baseId> --fail-on new --step-summary\n  front-test plan ./your-app\n  front-test show <runId> --severity serious\n  front-test show <runId> --prompt iss-001\n  front-test diff <baseId> <headId>\n  front-test chat <runId>",
+    "phase": {
+      "discover": "Discover",
+      "launch": "Browser",
+      "page": "Page",
+      "plan": "Scan",
+      "integrity": "Integrity",
+      "report": "Report"
+    },
     "run": {
       "heading": "=== Front Test result ===",
+      "summaryTitle": "Front Test — Run Summary",
       "started": "Run {id} started",
       "cancelling": "Cancelling run…",
       "errorLabel": "Error",
       "noIssues": "No issues found.",
-      "moreIssues": "…and {count} more (see the HTML report)",
+      "topIssues": "Top issues (showing {shown} of {total}):",
+      "moreIssues": "…and {count} more (use `front-test show {runId} --issues` or open the HTML report)",
       "reports": "Reports (Front Test workspace):",
       "reportOnly": "Your project was not modified.",
       "exported": "Copied {count} file(s) to {dir}",
-      "stepSummaryWritten": "Wrote Markdown summary to $GITHUB_STEP_SUMMARY"
+      "stepSummaryWritten": "Wrote Markdown summary to $GITHUB_STEP_SUMMARY",
+      "severityBreakdown": "Severity",
+      "totalSuffix": "(total: {total})",
+      "exitHint": "(exit {code})",
+      "nextSteps": "Next steps:",
+      "nextShow": "Inspect full run summary",
+      "nextShowIssues": "List all issues",
+      "nextPrompt": "Print sanitized AI prompt for {id}",
+      "nextChat": "Ask the read-only AI assistant about this run"
+    },
+    "show": {
+      "issuesHeading": "Issues for {runId} ({shown}/{total})",
+      "severityFilter": "Severity filter: {levels}",
+      "noMatchingIssues": "No issues matched the current filter.",
+      "promptHint": "Tip: get a sanitized AI prompt with: {cmd}",
+      "promptAllEmpty": "No matching issues to build a prompt from.",
+      "noReport": "No report.json was generated for this run (status: {status})."
     },
     "diff": {
       "heading": "=== Front Test run diff ===",
@@ -190,9 +219,22 @@
       "disabledGuide": "To enable it, set an API key in your environment (never written to disk):\n  export FRONT_TEST_LLM_PROVIDER=openai      # openai | anthropic | gemini | openrouter | deepseek | ollama\n  export FRONT_TEST_LLM_API_KEY=<your-key>   # not required for local ollama\n  front-test chat [runId]\n\nThe assistant only reads compact test reports and never modifies your code.",
       "ready": "Front Test AI Assistant ({provider}/{model}) — read-only, report analysis only.",
       "focusRun": "Focused run: {runId} ({status}, {totalIssues} issue(s))",
-      "promptHint": "Type a question (or \"exit\" to quit):",
+      "promptHint": "Type a question, or /help for commands (/run <id>, /runs, /usage, /clear, /exit):",
       "toolsUsed": "Tools used: {tools}",
-      "usage": "Tokens: {total} (in {input} / out {output}, session {session})"
+      "readOnlyToolsUsed": "[read-only] Tools called: {tools}",
+      "usage": "Tokens: {total} (in {input} / out {output}, session {session})",
+      "estimatedTag": " (estimated)",
+      "usageWithBudget": "Tokens: {total}{estimated} (in {input} / out {output}, session {session}/{maxSession})",
+      "replHelp": "REPL commands:\n  /help            Show this help\n  /run <runId>     Focus a specific run report (or /run clear)\n  /runs            List recent runs\n  /usage           Show session token usage and budget\n  /clear           Clear conversation history and reset session counter\n  /exit            Exit chat",
+      "switchedRun": "Switched focus to {runId} ({status}, {totalIssues} issue(s))",
+      "clearedRun": "Cleared focused run (now querying across all runs).",
+      "currentRun": "Current focused run: {runId}",
+      "noFocusedRun": "No run is currently focused. Use /run <runId> or /runs to pick one.",
+      "clearedHistory": "Conversation history cleared and session token counter reset.",
+      "sessionUsage": "Session usage: {tokens}/{maxSession} tokens ({turns} turn(s))",
+      "unknownSlash": "Unknown command: {command}. Type /help for available commands.",
+      "turnError": "Chat error: {message}",
+      "bye": "Exiting chat."
     },
     "plan": {
       "planFile": "Test plan",
@@ -204,7 +246,14 @@
       "home": "Data directory: {home}",
       "heading": "{count} run(s) in {home}",
       "issues": "issues",
-      "legend": "Issue counts: total (critical/serious/moderate/minor)"
+      "legend": "Issue counts: total (critical/serious/moderate/minor)",
+      "colId": "Run ID",
+      "colStatus": "Status",
+      "colType": "Type",
+      "colDuration": "Duration",
+      "colIssues": "Issues",
+      "colTarget": "Target",
+      "nextHint": "Tip: inspect a run with: {cmd}"
     },
     "clean": {
       "result": "Deleted {deleted} run(s); {kept} remaining."
@@ -220,12 +269,14 @@
       "unknownFlag": "Unknown option: {flag}",
       "invalidNumber": "Invalid number for {flag}: {value}",
       "invalidFailOn": "Invalid --fail-on value \"{value}\" (allowed: {allowed})",
+      "invalidSeverity": "Invalid --severity value \"{value}\" (allowed: {allowed})",
       "runTargetRequired": "Please provide a URL (http:// or https://) or a project directory.",
       "planNeedsDir": "plan expects a local project directory, not a URL. Use: front-test run <url>",
       "targetNotFound": "Target directory does not exist: {target}",
       "runIdRequired": "Please provide a run id (see: front-test runs)",
       "diffArgsRequired": "Please provide two run IDs: front-test diff <baseRunId> <headRunId>",
       "runNotFound": "Run not found: {id}",
+      "issueNotFound": "Issue \"{id}\" not found in run {runId} (run `front-test show {runId} --issues` to list IDs)",
       "configError": "Configuration error: {message}",
       "uiMissing": "The web UI is not installed in this copy of Front Test (apps/dashboard is missing).",
       "unknownCommand": "Unknown command: {command}",

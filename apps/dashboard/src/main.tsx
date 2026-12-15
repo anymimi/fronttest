@@ -1,7 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { TooltipProvider } from "./components/ui/tooltip";
 import { I18nProvider } from "./i18n";
+import { ThemeProvider } from "./theme";
 import "./index.css";
 
 const rootEl = document.getElementById("root");
@@ -11,8 +13,12 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <StrictMode>
-    <I18nProvider>
-      <App />
-    </I18nProvider>
+    <ThemeProvider>
+      <TooltipProvider delayDuration={250}>
+        <I18nProvider>
+          <App />
+        </I18nProvider>
+      </TooltipProvider>
+    </ThemeProvider>
   </StrictMode>,
 );

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { TopBar } from "./components/TopBar";
+import { AppShell } from "./components/AppShell";
+import { RunsProvider } from "./components/RunsContext";
+import { AssistantProvider } from "./context/AssistantContext";
 import { useI18n } from "./i18n";
 import { appPanels, parseHash, registerPanels, routeToHash, type Route } from "./panels";
 
 registerPanels();
 
-export default function App() {
+function AppWorkspace() {
   const { t } = useI18n();
   const [route, setRoute] = useState<Route>(() => parseHash(globalThis.location?.hash ?? ""));
 
@@ -19,17 +21,27 @@ export default function App() {
     const hash = routeToHash(next);
     if (globalThis.location.hash !== hash) globalThis.location.hash = hash;
     setRoute(next);
-    globalThis.scrollTo?.({ top: 0 });
   }, []);
 
   const panel = appPanels.get(route.panel) ?? appPanels.get("runs");
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <TopBar route={route} navigate={navigate} />
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        {panel ? panel.render({ route, navigate }) : <p>{t("common.notFound")}</p>}
-      </main>
-    </div>
+    <AppShell route={route} navigate={navigate}>
+      {panel ? (
+        panel.render({ route, navigate })
+      ) : (
+        <p className="py-12 text-center text-sm text-muted-foreground">{t("common.notFound")}</p>
+      )}
+    </AppShell>
+  );
+}
+
+export default function App() {
+  return (
+    <RunsProvider>
+      <AssistantProvider>
+        <AppWorkspace />
+      </AssistantProvider>
+    </RunsProvider>
   );
 }

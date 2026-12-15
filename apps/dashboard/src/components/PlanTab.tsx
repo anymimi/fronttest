@@ -1,8 +1,20 @@
+import { Check, Copy } from "lucide-react";
 import { useState } from "react";
-import { useI18n } from "../i18n";
-import type { RunDetailResponse } from "../types";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useI18n } from "@/i18n";
+import type { RunDetailResponse } from "@/types";
 
-export function CodeBlock({ title, code, testId }: { title: string; code: string; testId?: string }) {
+export function CodeBlock({
+  title,
+  code,
+  testId,
+}: {
+  title: string;
+  code: string;
+  testId?: string;
+}) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
@@ -10,28 +22,40 @@ export function CodeBlock({ title, code, testId }: { title: string; code: string
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
     }
   };
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-800" data-testid={testId}>
-      <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/80 px-4 py-2">
-        <h3 className="font-mono text-xs font-semibold text-slate-300">{title}</h3>
-        <button
+    <Card className="overflow-hidden" data-testid={testId}>
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-2">
+        <h3 className="font-mono text-xs font-semibold text-foreground">{title}</h3>
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           onClick={() => void copy()}
-          className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-sky-500/60"
+          className="h-7 gap-1.5 px-2.5 text-[11px]"
         >
-          {copied ? t("common.copied") : t("common.copy")}
-        </button>
+          {copied ? (
+            <>
+              <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>{t("common.copied")}</span>
+            </>
+          ) : (
+            <>
+              <Copy className="h-3.5 w-3.5" />
+              <span>{t("common.copy")}</span>
+            </>
+          )}
+        </Button>
       </div>
-      <pre className="max-h-[32rem] overflow-auto bg-slate-950 p-4 font-mono text-[12px] leading-relaxed text-slate-200">
+      <pre className="max-h-[32rem] overflow-auto bg-muted/25 p-4 font-mono text-[12px] leading-relaxed text-foreground">
         {code}
       </pre>
-    </section>
+    </Card>
   );
 }
 
@@ -39,7 +63,9 @@ export function PlanTab({ detail }: { detail: RunDetailResponse }) {
   const { t } = useI18n();
   const plan = detail.plan;
   if (!plan) {
-    return <p className="py-8 text-center text-sm text-slate-400">{t("plan.empty")}</p>;
+    return (
+      <Card className="py-10 text-center text-sm text-muted-foreground">{t("plan.empty")}</Card>
+    );
   }
   return (
     <div className="flex flex-col gap-4">
@@ -48,19 +74,29 @@ export function PlanTab({ detail }: { detail: RunDetailResponse }) {
         <Stat label={t("plan.routes")} value={String(plan.routes.length)} />
         <Stat label={t("plan.apis")} value={String(plan.apiEndpoints.length)} />
       </div>
+
       {plan.routes.length > 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4">
-          <h3 className="text-xs font-bold text-slate-300">{t("plan.routes")}</h3>
-          <ul className="mt-2 flex flex-wrap gap-1.5">
-            {plan.routes.map((r) => (
-              <li key={r} className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-200">
-                {r}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Card>
+          <CardHeader className="pb-2.5">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {t("plan.routes")}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-wrap gap-1.5">
+              {plan.routes.map((r) => (
+                <li key={r}>
+                  <Badge variant="secondary" className="font-mono text-[11px] font-normal">
+                    {r}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
       )}
-      <p className="text-xs text-slate-500">{t("plan.copyHint")}</p>
+
+      <p className="text-xs text-muted-foreground">{t("plan.copyHint")}</p>
       {plan.markdown && <CodeBlock title="plan.md" code={plan.markdown} testId="plan-markdown" />}
       {plan.spec && <CodeBlock title="generated.spec.ts" code={plan.spec} testId="plan-spec" />}
     </div>
@@ -69,9 +105,11 @@ export function PlanTab({ detail }: { detail: RunDetailResponse }) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-1 truncate font-mono text-lg font-bold text-slate-100">{value}</p>
-    </div>
+    <Card className="p-4">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <p className="mt-1 truncate font-mono text-lg font-bold text-foreground">{value}</p>
+    </Card>
   );
 }

@@ -5,10 +5,42 @@ import { IssuesTab } from "../components/IssuesTab";
 import { NotesTab } from "../components/NotesTab";
 import { PlanTab } from "../components/PlanTab";
 import { RunDetailView } from "../components/RunDetailView";
+import { useRuns } from "../components/RunsContext";
 import { ScreenshotsTab } from "../components/ScreenshotsTab";
 import { SettingsPanel } from "../components/SettingsPanel";
 import { PagesTab, SummaryTab } from "../components/SummaryTab";
-import { appPanels, runDetailTabs } from "./registry";
+import { useAssistant } from "../context/AssistantContext";
+import { appPanels, runDetailTabs, type Route } from "./registry";
+
+function AssistantRouteView({
+  runId,
+  navigate,
+}: {
+  runId?: string;
+  navigate: (route: Route) => void;
+}) {
+  const { runs, activeDetail } = useRuns();
+  const { activeRunId } = useAssistant();
+  const resolvedRunId = runId ?? activeRunId ?? undefined;
+  const knownIssueIds =
+    activeDetail && resolvedRunId && activeDetail.run.id === resolvedRunId
+      ? activeDetail.issues.map((i) => i.id)
+      : undefined;
+
+  return (
+    <AssistantPanel
+      runId={resolvedRunId}
+      runs={runs}
+      knownIssueIds={knownIssueIds}
+      onSelectIssue={(issueId) => {
+        const target = resolvedRunId ?? runs[0]?.id;
+        if (target) {
+          navigate({ panel: "runs", runId: target, tab: "issues", issueId });
+        }
+      }}
+    />
+  );
+}
 
 /**
  * Built-in panels. Additional panels can register themselves the same way
@@ -21,7 +53,13 @@ export function registerBuiltinPanels(): void {
     order: 10,
     render: ({ route, navigate }) =>
       route.runId ? (
-        <RunDetailView key={route.runId} runId={route.runId} tab={route.tab} navigate={navigate} />
+        <RunDetailView
+          key={route.runId}
+          runId={route.runId}
+          tab={route.tab}
+          focusIssueId={route.issueId}
+          navigate={navigate}
+        />
       ) : (
         <HomePanel navigate={navigate} />
       ),
@@ -30,7 +68,9 @@ export function registerBuiltinPanels(): void {
     id: "assistant",
     labelKey: "nav.assistant",
     order: 50,
-    render: ({ route }) => <AssistantPanel runId={route.runId} />,
+    render: ({ route, navigate }) => (
+      <AssistantRouteView runId={route.runId} navigate={navigate} />
+    ),
   });
   appPanels.register({
     id: "settings",
@@ -50,7 +90,9 @@ export function registerBuiltinPanels(): void {
     labelKey: "tab.issues",
     order: 20,
     badge: (d) => String(d.issues.length),
-    render: ({ detail }) => <IssuesTab detail={detail} />,
+    render: ({ detail, focusIssueId }) => (
+      <IssuesTab detail={detail} focusIssueId={focusIssueId} />
+    ),
   });
   runDetailTabs.register({
     id: "pages",
@@ -80,12 +122,6 @@ export function registerBuiltinPanels(): void {
     labelKey: "tab.diff",
     order: 60,
     render: ({ detail }) => <DiffTab detail={detail} />,
-  });
-  runDetailTabs.register({
-    id: "assistant",
-    labelKey: "tab.assistant",
-    order: 70,
-    render: ({ detail }) => <AssistantPanel runId={detail.run.id} />,
   });
   runDetailTabs.register({
     id: "notes",

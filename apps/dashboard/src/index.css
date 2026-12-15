@@ -3,28 +3,85 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --background: 40 23% 97%;
+    --foreground: 24 10% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 24 10% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 24 10% 10%;
+    --sidebar: 36 20% 94%;
+    --sidebar-foreground: 24 10% 14%;
+    --primary: 15 62% 45%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 36 18% 92%;
+    --secondary-foreground: 24 10% 16%;
+    --muted: 36 16% 93%;
+    --muted-foreground: 25 7% 41%;
+    --accent: 32 24% 91%;
+    --accent-foreground: 24 10% 10%;
+    --destructive: 0 72% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 34 14% 87%;
+    --input: 34 14% 84%;
+    --ring: 15 62% 45%;
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --background: 24 8% 10%;
+    --foreground: 36 18% 93%;
+    --card: 24 7% 14%;
+    --card-foreground: 36 18% 93%;
+    --popover: 24 7% 14%;
+    --popover-foreground: 36 18% 93%;
+    --sidebar: 24 8% 8%;
+    --sidebar-foreground: 36 14% 88%;
+    --primary: 16 68% 60%;
+    --primary-foreground: 24 10% 10%;
+    --secondary: 24 7% 19%;
+    --secondary-foreground: 36 18% 93%;
+    --muted: 24 7% 18%;
+    --muted-foreground: 30 8% 66%;
+    --accent: 24 7% 21%;
+    --accent-foreground: 36 18% 93%;
+    --destructive: 0 65% 48%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 24 6% 23%;
+    --input: 24 6% 26%;
+    --ring: 16 68% 60%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
   html,
   body,
   #root {
     min-height: 100%;
   }
+
+  body {
+    @apply bg-background text-foreground;
+  }
 }
 
-/* Custom subtle scrollbars for terminal and panels */
+/* Custom subtle scrollbars aligned with theme tokens */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 4px;
+  background: hsl(var(--border));
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: hsl(var(--muted-foreground) / 0.4);
 }

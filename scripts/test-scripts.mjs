@@ -470,14 +470,14 @@ function runCli(args, { cwd = process.cwd(), home, env = {} } = {}) {
   });
 }
 
-function runCliAsync(args, { cwd = process.cwd(), home, env = {} } = {}) {
+function runCliAsync(args, { cwd = process.cwd(), home, env = {}, input } = {}) {
   const mergedEnv = { ...process.env, ...env };
   if (home) mergedEnv.FRONT_TEST_HOME = home;
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [CLI_SCRIPT, ...args], {
       cwd,
       env: mergedEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';
@@ -489,6 +489,9 @@ function runCliAsync(args, { cwd = process.cwd(), home, env = {} } = {}) {
     });
     child.on('error', reject);
     child.on('close', (status) => resolve({ status, stdout, stderr }));
+    if (input !== undefined) {
+      child.stdin.end(input);
+    }
   });
 }
 
@@ -1144,6 +1147,319 @@ describe('bin/front-test.mjs (report-only CLI)', () => {
         assert.match(payload.reply, /Report-only summary/);
         assert.equal(payload.usage.totalTokens, 52);
         assert.equal(chatRes.stdout.includes('sk-test-1234567890'), false, 'API key must never appear in CLI output');
+      });
+    } finally {
+      await new Promise((resolve) => llmServer.close(resolve));
+    }
+  });
+
+  it('supports structured summary, clean JSON stdout, --no-color/NO_COLOR, and show --issues/--severity/--prompt', async () => {
+    const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`);
+
+    await withTempHome((home) => {
+      withTempDir((dir) => {
+        createSampleReactProject(dir, { withViolation: true });
+        const snapBefore = snapshotDir(dir);
+
+        // 1. Human-readable `run <dir>` prints structured summary, report paths, and next steps;
+        //    progress lines go to stderr and target project stays 100% immutable.
+        const humanRun = runCli(['run', dir, '--lang', 'en', '--no-color'], {
+          home,
+          env: { FORCE_COLOR: '1' },
+        });
+        assert.equal(humanRun.status, 1, humanRun.stderr);
+        assert.equal(ANSI_RE.test(humanRun.stdout), false, '--no-color must strip ANSI from stdout even with FORCE_COLOR=1');
+        assert.equal(ANSI_RE.test(humanRun.stderr), false, '--no-color must strip ANSI from stderr even with FORCE_COLOR=1');
+        assert.match(humanRun.stderr, /\[front-test\]/);
+        assert.match(humanRun.stdout, /Front Test — Run Summary/);
+        assert.match(humanRun.stdout, /Severity/);
+        assert.match(humanRun.stdout, /\[iss-001\]/);
+        assert.match(humanRun.stdout, /Suggestion:/);
+        assert.match(humanRun.stdout, /front-test show \d{8}-\d{6}-project-[0-9a-f]+ --issues/);
+        assert.match(humanRun.stdout, /--prompt iss-001/);
+        assert.match(humanRun.stdout, /front-test chat \d{8}-\d{6}-project-[0-9a-f]+/);
+        assert.match(humanRun.stdout, /Your project was not modified/);
+
+        // 2. `run <dir> --json` produces pure JSON on stdout with zero progress noise on stdout/stderr
+        const jsonRun = runCli(['run', dir, '--json', '--lang', 'en'], {
+          home,
+          env: { FORCE_COLOR: '1' },
+        });
+        assert.equal(jsonRun.status, 1, jsonRun.stderr);
+        assert.equal(jsonRun.stderr.trim(), '', '--json run must not emit progress lines');
+        assert.equal(ANSI_RE.test(jsonRun.stdout), false, '--json stdout must never contain ANSI escapes');
+        const parsedRun = JSON.parse(jsonRun.stdout);
+        assert.equal(parsedRun.run.status, 'failed');
+        assert.ok(parsedRun.report.issues.length >= 1);
+
+        // 3. Respect FORCE_COLOR vs NO_COLOR env var and --no-color flag
+        const coloredShow = runCli(['show', parsedRun.run.id, '--lang', 'en'], {
+          home,
+          env: { FORCE_COLOR: '1', NO_COLOR: '' },
+        });
+        assert.equal(coloredShow.status, 0, coloredShow.stderr);
+        assert.equal(ANSI_RE.test(coloredShow.stdout), true, 'FORCE_COLOR=1 should enable ANSI color output');
+
+        const noColorEnvShow = runCli(['show', parsedRun.run.id, '--lang', 'en'], {
+          home,
+          env: { FORCE_COLOR: '1', NO_COLOR: '1' },
+        });
+        assert.equal(noColorEnvShow.status, 0, noColorEnvShow.stderr);
+        assert.equal(ANSI_RE.test(noColorEnvShow.stdout), false, 'NO_COLOR=1 must disable ANSI color output');
+
+        const noColorFlagShow = runCli(['show', parsedRun.run.id, '--lang', 'en', '--no-color'], {
+          home,
+          env: { FORCE_COLOR: '1', NO_COLOR: '' },
+        });
+        assert.equal(noColorFlagShow.status, 0, noColorFlagShow.stderr);
+        assert.equal(ANSI_RE.test(noColorFlagShow.stdout), false, '--no-color must disable ANSI color output');
+
+        // 4. Seed a multi-severity run with secrets in evidence to verify --issues, --severity, and --prompt redaction
+        const seeded = createRun({ type: 'url', target: 'https://demo.example.com/', lang: 'en' });
+        transitionRun(seeded.id, 'running');
+        const seededIssues = [
+          {
+            id: 'iss-001',
+            severity: 'critical',
+            category: 'http',
+            page: 'https://user:secretpass@demo.example.com/checkout?token=topsecret123',
+            viewport: 'desktop',
+            message: 'Page returned HTTP 500',
+            evidence: 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secretpayload\nCookie: sid=mycookieval',
+            suggestion: 'Inspect server logs for /checkout.',
+            fingerprint: 'fp-crit-001',
+          },
+          {
+            id: 'iss-002',
+            severity: 'serious',
+            category: 'console',
+            page: 'https://demo.example.com/',
+            viewport: 'desktop',
+            message: 'console.error was logged',
+            evidence: 'TypeError: Cannot read properties of undefined',
+            suggestion: 'Guard against undefined before property access.',
+            fingerprint: 'fp-ser-002',
+          },
+          {
+            id: 'iss-003',
+            severity: 'minor',
+            category: 'seo',
+            page: 'https://demo.example.com/',
+            viewport: null,
+            message: 'Missing canonical link',
+            evidence: 'No <link rel="canonical">',
+            suggestion: 'Add a canonical link tag.',
+            fingerprint: 'fp-min-003',
+          },
+        ];
+        writeArtifact(seeded.id, 'report.json', {
+          schemaVersion: 1,
+          run: { id: seeded.id, type: 'url', target: seeded.target },
+          status: 'failed',
+          summary: {
+            ok: false,
+            totalIssues: 3,
+            bySeverity: { critical: 1, serious: 1, moderate: 0, minor: 1 },
+            pagesTotal: 1,
+            pagesPassed: 0,
+          },
+          issues: seededIssues,
+        });
+        transitionRun(seeded.id, 'failed', {
+          summary: { ok: false, totalIssues: 3, bySeverity: { critical: 1, serious: 1, moderate: 0, minor: 1 } },
+        });
+
+        // 4a. show --issues
+        const issuesRes = runCli(['show', seeded.id, '--issues', '--lang', 'en', '--no-color'], { home });
+        assert.equal(issuesRes.status, 0, issuesRes.stderr);
+        assert.match(issuesRes.stdout, /iss-001/);
+        assert.match(issuesRes.stdout, /iss-002/);
+        assert.match(issuesRes.stdout, /iss-003/);
+        assert.equal(issuesRes.stdout.includes('secretpass'), false, 'CLI issue view must redact URL credentials');
+        assert.equal(issuesRes.stdout.includes('eyJhbGciOiJIUzI1NiJ9'), false, 'CLI issue view must redact bearer tokens');
+
+        // 4b. show --severity serious (text & json) and comma-separated severity
+        const sevRes = runCli(['show', seeded.id, '--severity', 'serious', '--lang', 'en', '--no-color'], { home });
+        assert.equal(sevRes.status, 0, sevRes.stderr);
+        assert.match(sevRes.stdout, /iss-002/);
+        assert.equal(sevRes.stdout.includes('iss-001'), false);
+        assert.equal(sevRes.stdout.includes('iss-003'), false);
+
+        const sevJson = runCli(['show', seeded.id, '--severity', 'critical,serious', '--json'], { home });
+        assert.equal(sevJson.status, 0, sevJson.stderr);
+        const sevPayload = JSON.parse(sevJson.stdout);
+        assert.equal(sevPayload.totalMatching, 2);
+        assert.deepEqual(
+          sevPayload.issues.map((i) => i.id),
+          ['iss-001', 'iss-002'],
+        );
+
+        // Invalid severity -> exit 2
+        assert.equal(runCli(['show', seeded.id, '--severity', 'bogus'], { home }).status, 2);
+
+        // 4c. show --prompt <issueId> outputs clean redacted Markdown (even with FORCE_COLOR=1)
+        const promptRes = runCli(['show', seeded.id, '--prompt', 'iss-001', '--lang', 'en'], {
+          home,
+          env: { FORCE_COLOR: '1' },
+        });
+        assert.equal(promptRes.status, 0, promptRes.stderr);
+        assert.equal(ANSI_RE.test(promptRes.stdout), false, '--prompt output must stay pure Markdown without ANSI');
+        assert.match(promptRes.stdout, /### Finding iss-001: \[critical\] http/);
+        assert.match(promptRes.stdout, /\[REDACTED\]/);
+        assert.equal(promptRes.stdout.includes('secretpass'), false);
+        assert.equal(promptRes.stdout.includes('topsecret123'), false);
+        assert.equal(promptRes.stdout.includes('eyJhbGciOiJIUzI1NiJ9'), false);
+        assert.equal(promptRes.stdout.includes('mycookieval'), false);
+
+        // zh-TW prompt localization
+        const promptZh = runCli(['show', seeded.id, '--prompt', 'iss-001', '--lang', 'zh-TW'], { home });
+        assert.equal(promptZh.status, 0, promptZh.stderr);
+        assert.match(promptZh.stdout, /可能根因/);
+
+        // --prompt <issueId> --json
+        const promptJson = runCli(['show', seeded.id, '--prompt', 'iss-002', '--json'], { home });
+        assert.equal(promptJson.status, 0, promptJson.stderr);
+        const promptPayload = JSON.parse(promptJson.stdout);
+        assert.equal(promptPayload.issueId, 'iss-002');
+        assert.match(promptPayload.prompt, /### Finding iss-002/);
+
+        // --prompt all with --severity filter
+        const promptAll = runCli(['show', seeded.id, '--prompt', 'all', '--severity', 'critical,minor'], { home });
+        assert.equal(promptAll.status, 0, promptAll.stderr);
+        assert.match(promptAll.stdout, /Finding iss-001/);
+        assert.match(promptAll.stdout, /Finding iss-003/);
+        assert.equal(promptAll.stdout.includes('Finding iss-002'), false);
+
+        // Non-existent issue ID -> exit 2
+        assert.equal(runCli(['show', seeded.id, '--prompt', 'iss-999'], { home }).status, 2);
+
+        // Target project must remain 100% untouched throughout
+        assert.deepEqual(snapshotDir(dir), snapBefore, 'CLI commands must never modify the target project');
+      });
+    });
+  });
+
+  it('chat interactive REPL supports /help, /runs, /run <id>, /usage, /clear, read-only tools, and /exit', async () => {
+    let callCount = 0;
+    const seenRequests = [];
+    const llmServer = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', () => {
+        seenRequests.push(JSON.parse(body || '{}'));
+        callCount += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (callCount === 1) {
+          // First call triggers a read-only tool call and omits usage to verify token estimation display
+          res.end(
+            JSON.stringify({
+              id: 'chatcmpl-tool',
+              choices: [
+                {
+                  index: 0,
+                  message: {
+                    role: 'assistant',
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'call_repl_1',
+                        type: 'function',
+                        function: { name: 'list_runs', arguments: '{"limit":5}' },
+                      },
+                    ],
+                  },
+                  finish_reason: 'tool_calls',
+                },
+              ],
+            }),
+          );
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            id: 'chatcmpl-final',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: 'REPL answer: switched run looks healthy.' },
+                finish_reason: 'stop',
+              },
+            ],
+          }),
+        );
+      });
+    });
+    await new Promise((resolve) => llmServer.listen(0, '127.0.0.1', resolve));
+    const llmPort = llmServer.address().port;
+
+    try {
+      await withTempHome(async (home) => {
+        const runA = createRun({ type: 'url', target: 'http://127.0.0.1:3000/a', lang: 'en' });
+        transitionRun(runA.id, 'running');
+        writeArtifact(runA.id, 'report.json', {
+          schemaVersion: 1,
+          run: { id: runA.id, type: 'url', target: runA.target },
+          status: 'passed',
+          summary: { ok: true, totalIssues: 0, bySeverity: { critical: 0, serious: 0, moderate: 0, minor: 0 } },
+          issues: [],
+        });
+        transitionRun(runA.id, 'passed', { summary: { ok: true, totalIssues: 0 } });
+
+        const runB = createRun({ type: 'url', target: 'http://127.0.0.1:3000/b', lang: 'en' });
+        transitionRun(runB.id, 'running');
+        writeArtifact(runB.id, 'report.json', {
+          schemaVersion: 1,
+          run: { id: runB.id, type: 'url', target: runB.target },
+          status: 'failed',
+          summary: { ok: false, totalIssues: 1, bySeverity: { critical: 0, serious: 1, moderate: 0, minor: 0 } },
+          issues: [],
+        });
+        transitionRun(runB.id, 'failed', { summary: { ok: false, totalIssues: 1 } });
+
+        const script = [
+          '/help',
+          '/runs',
+          `/run ${runB.id}`,
+          '/run',
+          'Check my runs please',
+          '/usage',
+          '/clear',
+          '/run clear',
+          '/exit',
+          '',
+        ].join('\n');
+
+        const replRes = await runCliAsync(['chat', runA.id, '--lang', 'en', '--no-color'], {
+          home,
+          input: script,
+          env: {
+            FRONT_TEST_LLM_PROVIDER: 'openai',
+            FRONT_TEST_LLM_API_KEY: 'sk-repl-secret-9999',
+            FRONT_TEST_LLM_MODEL: 'gpt-4o-mini',
+            FRONT_TEST_LLM_BASE_URL: `http://127.0.0.1:${llmPort}/v1`,
+          },
+        });
+
+        assert.equal(replRes.status, 0, replRes.stderr);
+        assert.match(replRes.stdout, /REPL commands:/);
+        assert.match(replRes.stdout, new RegExp(`Switched focus to ${runB.id}`));
+        assert.match(replRes.stdout, new RegExp(`Current focused run: ${runB.id}`));
+        assert.match(replRes.stdout, /REPL answer: switched run looks healthy/);
+        assert.match(replRes.stdout, /Session usage:/);
+        assert.match(replRes.stdout, /Conversation history cleared/);
+        assert.match(replRes.stdout, /Cleared focused run/);
+        assert.match(replRes.stdout, /Exiting chat/);
+        assert.match(replRes.stderr, /\[read-only\] Tools called: list_runs/);
+        assert.match(replRes.stderr, /\(estimated\)/);
+        assert.equal(replRes.stdout.includes('sk-repl-secret-9999'), false);
+        assert.equal(replRes.stderr.includes('sk-repl-secret-9999'), false);
+        assert.equal(seenRequests.length, 2);
+        assert.ok(
+          JSON.stringify(seenRequests[0].messages || []).includes(runB.id),
+          'Expected /run <id> to focus the switched run in the LLM request context',
+        );
       });
     } finally {
       await new Promise((resolve) => llmServer.close(resolve));

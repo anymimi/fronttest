@@ -82,6 +82,7 @@ describe("dashboard i18n", () => {
       viewport: ["desktop", "mobile", "other"],
       "run.live": ["queued", "running"],
       language: ["en", "zh-TW"],
+      theme: ["light", "dark", "system"],
       "assistant.provider": [
         "openai",
         "anthropic",

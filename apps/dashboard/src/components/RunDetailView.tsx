@@ -48,12 +48,11 @@ export function RunDetailView({
     try {
       const data = await api.getRun(runId);
       setDetail(data);
-      setActiveDetail(data);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [runId, setActiveDetail]);
+  }, [runId]);
 
   useEffect(() => {
     setDetail(null);
@@ -63,6 +62,11 @@ export function RunDetailView({
       setActiveDetail(null);
     };
   }, [load, setActiveDetail]);
+
+  // Keep shared RunsContext activeDetail synchronized without mutating parent state inside setDetail updater.
+  useEffect(() => {
+    setActiveDetail(detail);
+  }, [detail, setActiveDetail]);
 
   // If a legacy #/runs/:id/assistant URL is visited, open the AI drawer automatically.
   useEffect(() => {
@@ -89,11 +93,13 @@ export function RunDetailView({
       if (event.type === "progress") {
         setProgress((prev) => [...prev.slice(-49), { at: Date.now(), message: event.message }]);
       } else if (event.type === "state") {
-        setDetail((prev) => {
-          const next = prev ? { ...prev, run: event.run } : prev;
-          if (next) setActiveDetail(next);
-          return next;
-        });
+        if (isTerminalStatus(event.run.status)) {
+          source.close();
+          void load();
+          void refreshRuns();
+        } else {
+          setDetail((prev) => (prev ? { ...prev, run: event.run } : prev));
+        }
       } else if (event.type === "end") {
         source.close();
         void load();
@@ -106,7 +112,7 @@ export function RunDetailView({
       void refreshRuns();
     };
     return () => source.close();
-  }, [active, runId, load, refreshRuns, setActiveDetail]);
+  }, [active, runId, load, refreshRuns]);
 
   if (error && !detail) {
     return (

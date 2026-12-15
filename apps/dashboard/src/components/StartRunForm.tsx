@@ -15,13 +15,36 @@ import { useI18n } from "@/i18n";
 import type { Route } from "@/panels/registry";
 import type { RunType } from "@/types";
 
-function isHttpUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
+function normalizeUrlInput(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  let candidate = trimmed;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate)) {
+    const isLocal =
+      /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:\d{1,3}\.){3}\d{1,3})(?:[:/]|$)/i.test(
+        candidate,
+      );
+    candidate = `${isLocal ? "http" : "https"}://${candidate}`;
   }
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (!url.hostname) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function normalizeProjectInput(value: string): string {
+  let cleaned = value.trim();
+  if (
+    (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
+    (cleaned.startsWith('"') && cleaned.endsWith('"'))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned.replace(/\\ /g, " ");
 }
 
 export function StartRunForm({
@@ -40,19 +63,28 @@ export function StartRunForm({
 
   async function start(type: RunType, target: string) {
     setError(null);
-    if (type === "url" && !isHttpUrl(target)) {
-      setError({ type, message: t("start.url.invalid") });
-      return;
-    }
-    if (type === "project" && target.trim() === "") {
-      setError({ type, message: t("start.project.required") });
-      return;
+    let normalizedTarget = target.trim();
+    if (type === "url") {
+      const normalized = normalizeUrlInput(target);
+      if (!normalized) {
+        setError({ type, message: t("start.url.invalid") });
+        return;
+      }
+      normalizedTarget = normalized;
+      setUrl(normalized);
+    } else {
+      normalizedTarget = normalizeProjectInput(target);
+      if (normalizedTarget === "") {
+        setError({ type, message: t("start.project.required") });
+        return;
+      }
+      setProjectPath(normalizedTarget);
     }
     setBusy(type);
     try {
       const { run } = await api.createRun({
         type,
-        target: target.trim(),
+        target: normalizedTarget,
         options: type === "url" ? { maxPages } : {},
         lang,
       });
@@ -96,7 +128,7 @@ export function StartRunForm({
               {t("start.url.label")}
               <Input
                 data-testid="start-url-input"
-                type="url"
+                type="text"
                 inputMode="url"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}

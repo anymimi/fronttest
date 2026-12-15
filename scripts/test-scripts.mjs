@@ -97,6 +97,33 @@ describe('check-test-integrity.mjs', () => {
     });
   });
 
+  it('allows Playwright conditional runtime test.skip(condition, reason) while blocking unconditional skips', () => {
+    withTempDir((dir) => {
+      writeTestFile(
+        dir,
+        'e2e/real-db.spec.ts',
+        [
+          'import { test, expect } from "@playwright/test";',
+          'test.skip(!process.env.TEST_DATABASE_URL, "requires isolated DB");',
+          'test.skip(process.env.REAL_DB_E2E !== "1", "opt-in only");',
+          'test("works", async () => { expect(1 + 1).toBe(2); });',
+          '',
+        ].join('\n'),
+      );
+      const passRes = runIntegrity(dir, ['--all']);
+      assert.equal(passRes.status, 0, passRes.stderr || passRes.stdout);
+
+      writeTestFile(
+        dir,
+        'e2e/always-true-skip.spec.ts',
+        'test.skip(true, "unconditionally disabled");\n',
+      );
+      const failRes = runIntegrity(dir, ['--all']);
+      assert.equal(failRes.status, 1);
+      assert.match(failRes.stderr, /\[test\.skip\]/);
+    });
+  });
+
   const hardBlockCases = [
     { label: 'test.skip', snippet: 'test.skip("skipped", () => { expect(a).toBe(b); });', rule: 'test.skip' },
     { label: 'it.skip', snippet: 'it.skip("skipped", () => { expect(a).toBe(b); });', rule: 'it.skip' },

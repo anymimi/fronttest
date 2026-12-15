@@ -8,7 +8,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createT } from './i18n/index.mjs';
 
-const SCAN_ROOTS = ['src', 'app', 'pages', 'public'];
+const SCAN_ROOTS = [
+  'src',
+  'app',
+  'pages',
+  'public',
+  'web',
+  'client',
+  'frontend',
+  'mobile',
+  'apps',
+  'packages',
+];
 const IGNORED_DIRS = new Set([
   'node_modules',
   'dist',
@@ -21,7 +32,12 @@ const IGNORED_DIRS = new Set([
   'test-results',
   'playwright-report',
   'front-test-output',
+  'e2e',
+  '__tests__',
+  'test',
+  'tests',
 ]);
+const TEST_FILE_RE = /\.(?:test|spec|stories)\.[cm]?[jt]sx?$/i;
 
 const CODE_EXTENSIONS = new Set([
   '.js',
@@ -137,7 +153,7 @@ function collectSourceFiles(targetDir) {
         walk(path.join(dir, entry.name));
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase();
-        if (CODE_EXTENSIONS.has(ext)) {
+        if (CODE_EXTENSIONS.has(ext) && !TEST_FILE_RE.test(entry.name)) {
           files.push(path.join(dir, entry.name));
         }
       }

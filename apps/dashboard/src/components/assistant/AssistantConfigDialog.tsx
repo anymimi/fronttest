@@ -106,9 +106,13 @@ export function AssistantConfigDialog({ open, onOpenChange }: AssistantConfigDia
         ...(apiKey.trim() !== "" ? { apiKey: apiKey.trim() } : {}),
       });
       setApiKey("");
-      setFeedback(t("common.saved"));
-      if (next.enabled) {
-        onOpenChange(false);
+      if (enabled && !next.enabled && next.reason) {
+        setError(next.reason);
+      } else {
+        setFeedback(t("common.saved"));
+        if (next.enabled) {
+          onOpenChange(false);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -219,7 +223,8 @@ export function AssistantConfigDialog({ open, onOpenChange }: AssistantConfigDia
               </label>
               <Input
                 id="assistant-baseurl-input"
-                type="url"
+                type="text"
+                inputMode="url"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
                 placeholder={PROVIDER_DEFAULTS[provider]?.baseUrl || "https://api.openai.com/v1"}

@@ -394,9 +394,10 @@ export function startUrlAudit(url, opts = {}) {
 
 function runIntegrityScan(projectDir, signal) {
   return new Promise((resolve) => {
-    const env = { ...process.env };
+    const env = { ...process.env, NO_COLOR: '1' };
     delete env.GITHUB_STEP_SUMMARY; // the integrity script would append to it
     delete env.GITHUB_ACTIONS;
+    delete env.FORCE_COLOR;
     const child = spawn(process.execPath, [INTEGRITY_SCRIPT, '--all'], {
       cwd: projectDir,
       env,

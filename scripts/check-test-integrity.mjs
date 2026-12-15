@@ -28,11 +28,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const RED = '\x1b[31m';
-const BOLD_RED = '\x1b[1;31m';
-const YELLOW = '\x1b[33m';
-const GREEN = '\x1b[32m';
-const RESET = '\x1b[0m';
+const USE_COLOR = !process.env.NO_COLOR && process.env.FORCE_COLOR !== '0';
+const RED = USE_COLOR ? '\x1b[31m' : '';
+const BOLD_RED = USE_COLOR ? '\x1b[1;31m' : '';
+const YELLOW = USE_COLOR ? '\x1b[33m' : '';
+const GREEN = USE_COLOR ? '\x1b[32m' : '';
+const RESET = USE_COLOR ? '\x1b[0m' : '';
 
 const CODE_EXTENSIONS = new Set([
   '.ts',
@@ -200,6 +201,20 @@ function isImplFile(relPath) {
     norm.startsWith('src/') ||
     norm.startsWith('examples/')
   );
+}
+
+function isConditionalPlaywrightSkip(line) {
+  // Playwright allows runtime conditional skips: test.skip(condition, reason)
+  // Unconditional skips — test.skip(), test.skip('title', fn), test.skip(true, ...),
+  // test.describe.skip(...) — remain hard violations.
+  if (/\btest\.describe\.skip\b/.test(line)) return false;
+  const match = line.match(/\btest\.skip\s*\(([^)]*)/);
+  if (!match) return false;
+  const firstArg = match[1].trim();
+  if (!firstArg) return false;
+  if (/^['"`]/.test(firstArg)) return false;
+  if (/^true(?:\s*[,)]|$)/.test(firstArg)) return false;
+  return true;
 }
 
 function isPureCommentLine(line) {
@@ -497,6 +512,9 @@ function main() {
 
       for (const rule of FORBIDDEN_PATTERNS) {
         if (rule.regex.test(text)) {
+          if (rule.name === 'test.skip' && isConditionalPlaywrightSkip(text)) {
+            continue;
+          }
           violations.push({ file: relPath, line, rule: rule.name, snippet: text.trim() });
         }
       }

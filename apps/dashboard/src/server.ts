@@ -223,7 +223,14 @@ function checkRequestOrigin(req: IncomingMessage): void {
 }
 
 function expandProjectPath(raw: string, baseDir: string): string {
-  const trimmed = raw.trim();
+  let trimmed = raw.trim();
+  if (
+    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+    (trimmed.startsWith('"') && trimmed.endsWith('"'))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  trimmed = trimmed.replace(/\\ /g, " ");
   if (trimmed === "~" || trimmed.startsWith("~/")) {
     return path.join(os.homedir(), trimmed.slice(1));
   }
